@@ -1,0 +1,43 @@
+name: Build Monjaro Ultra iPad IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Unsigned iPadOS App
+        run: |
+          xcodebuild \
+            -project MonjaroUltra.xcodeproj \
+            -scheme MonjaroUltra \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA for Sideloadly
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/"Monjaro Ultra.app" Payload/
+          zip -r MonjaroUltra-iPad.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonjaroUltra-iPad-IPA
+          path: MonjaroUltra-iPad.ipa
