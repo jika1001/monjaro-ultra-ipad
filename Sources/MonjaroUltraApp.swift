@@ -6,6 +6,7 @@ struct MonjaroUltraApp: App {
     @StateObject private var location = LocationManager()
     @StateObject private var media = MediaController()
     @StateObject private var radar = TrafficCameraManager()
+    @StateObject private var cockpit = CockpitIntelligenceManager()
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct MonjaroUltraApp: App {
                 .environmentObject(location)
                 .environmentObject(media)
                 .environmentObject(radar)
+                .environmentObject(cockpit)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
                 .persistentSystemOverlays(.hidden)

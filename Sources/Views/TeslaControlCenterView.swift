@@ -4,6 +4,7 @@ import SwiftUI
 struct TeslaControlCenterView: View {
     enum ControlSection: String, CaseIterable, Identifiable {
         case obd = "بيانات السيارة (OBD-II)"
+        case trip = "الرحلة والأداء"
         case display = "الشاشة والإضاءة"
         case about = "جيلي مونجارو 2026"
         var id: String { rawValue }
@@ -11,6 +12,7 @@ struct TeslaControlCenterView: View {
         var icon: String {
             switch self {
             case .obd: return "waveform.path.ecg"
+            case .trip: return "gauge.with.dots.needle.67percent"
             case .display: return "sun.max.fill"
             case .about: return "car.fill"
             }
@@ -19,6 +21,8 @@ struct TeslaControlCenterView: View {
 
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var radar: TrafficCameraManager
+    @EnvironmentObject var cockpit: CockpitIntelligenceManager
+    @EnvironmentObject var location: LocationManager
     @Binding var nightDimmer: Bool
     let onClose: () -> Void
 
@@ -90,6 +94,8 @@ struct TeslaControlCenterView: View {
                 case .obd:
                     TelemetryView()
                         .padding(16)
+                case .trip:
+                    tripPerformancePanel
                 case .display:
                     displaySettingsPanel
                 case .about:
@@ -105,6 +111,132 @@ struct TeslaControlCenterView: View {
                 .strokeBorder(LiquidGlass.hairlineGradient, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.6), radius: 24, y: 12)
+    }
+
+    private var tripPerformancePanel: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("الرحلة والأداء (G-Force & 0–100)")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundColor(LiquidGlass.textPrimary)
+                    Spacer()
+                    Button("تصفير الرحلة") { cockpit.resetTrip() }
+                        .font(.system(size: 12, weight: .bold)).foregroundColor(LiquidGlass.iceBlue)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(LiquidGlass.iceBlue.opacity(0.16)).clipShape(Capsule()).buttonStyle(.plain)
+                }
+
+                HStack(spacing: 14) {
+                    // Live G-Force Ball Meter
+                    VStack(spacing: 8) {
+                        Text("مقياس الجاذبية الحي")
+                            .font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
+                        ZStack {
+                            Circle().stroke(Color.white.opacity(0.14), lineWidth: 1.5).frame(width: 118, height: 118)
+                            Circle().stroke(Color.white.opacity(0.08), lineWidth: 1).frame(width: 66, height: 66)
+                            Rectangle().fill(Color.white.opacity(0.10)).frame(width: 118, height: 1)
+                            Rectangle().fill(Color.white.opacity(0.10)).frame(width: 1, height: 118)
+                            Circle().fill(cockpit.isBraking ? LiquidGlass.crimson : LiquidGlass.iceBlue)
+                                .frame(width: 16, height: 16)
+                                .shadow(color: (cockpit.isBraking ? LiquidGlass.crimson : LiquidGlass.iceBlue).opacity(0.8), radius: 8)
+                                .offset(x: max(-48, min(48, cockpit.lateralG * 50)), y: max(-48, min(48, -cockpit.longitudinalG * 50)))
+                                .animation(.easeOut(duration: 0.08), value: cockpit.lateralG)
+                        }
+                        Text(String(format: "Peak %.2f G", cockpit.peakG))
+                            .font(.system(size: 12, weight: .bold, design: .rounded)).foregroundColor(LiquidGlass.iceBlue)
+                    }
+                    .frame(width: 160)
+                    .glassCard(cornerRadius: 20, padding: 14)
+
+                    // 0-100 km/h Drag Timer
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("مؤقت تسارع 0–100 كم/س")
+                                .font(.system(size: 14, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                            Spacer()
+                            if let best = cockpit.bestZeroToHundredSec {
+                                Text(String(format: "الأفضل %.2fs", best))
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundColor(LiquidGlass.emerald)
+                            }
+                        }
+                        Text(String(format: "%.2f s", cockpit.dragElapsedSec))
+                            .font(.system(size: 38, weight: .bold, design: .rounded)).monospacedDigit()
+                            .foregroundColor(cockpit.isDragArmed ? LiquidGlass.amber : LiquidGlass.textPrimary)
+                        Text(cockpit.dragState)
+                            .font(.system(size: 12)).foregroundColor(LiquidGlass.textMuted)
+                        Button {
+                            cockpit.armDragTimer(currentSpeed: max(obd.speedKmh, location.gpsSpeedKmh))
+                        } label: {
+                            Text(cockpit.isDragArmed ? "إعادة التفعيل" : "تفعيل 0–100 الآن")
+                                .font(.system(size: 13, weight: .bold)).foregroundColor(.black)
+                                .padding(.horizontal, 16).padding(.vertical, 9)
+                                .background(LiquidGlass.iceBlue).clipShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassCard(cornerRadius: 20, padding: 16)
+                }
+
+                // Trip Stats Row
+                HStack(spacing: 12) {
+                    tripStatBox(title: "مسافة الرحلة", value: String(format: "%.1f كم", cockpit.tripDistanceKm))
+                    tripStatBox(title: "أقصى سرعة", value: "\(cockpit.maxSpeedKmh) كم/س")
+                    tripStatBox(title: "متوسط السرعة", value: "\(cockpit.avgSpeedKmh) كم/س")
+                    tripStatBox(title: "حرارة الجو", value: cockpit.tempC.map { "\($0)°C" } ?? "--")
+                }
+
+                // Smart Parking + Home & Work Setup
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("الركنة الذكية والوجهات السريعة")
+                        .font(.system(size: 15, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                    HStack(spacing: 10) {
+                        Button { cockpit.saveParkingSpot(at: location.coordinate) } label: {
+                            Label(cockpit.parkedSpot == nil ? "حفظ مكان الركنة" : "تحديث مكان الركنة", systemImage: "parkingsign.circle.fill")
+                                .font(.system(size: 12, weight: .bold)).foregroundColor(.black)
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background(LiquidGlass.emerald).clipShape(Capsule())
+                        }.buttonStyle(.plain)
+
+                        if cockpit.parkedSpot != nil {
+                            Button("مسح الركنة") { cockpit.clearParkingSpot() }
+                                .font(.system(size: 12, weight: .bold)).foregroundColor(LiquidGlass.crimson)
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(LiquidGlass.crimson.opacity(0.16)).clipShape(Capsule()).buttonStyle(.plain)
+                        }
+
+                        Spacer()
+
+                        Button { cockpit.saveHome(at: location.coordinate) } label: {
+                            Label(cockpit.homePlace == nil ? "تعيين البيت هنا" : "تحديث البيت", systemImage: "house.fill")
+                                .font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.textPrimary)
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(Color.white.opacity(0.09)).clipShape(Capsule())
+                        }.buttonStyle(.plain)
+
+                        Button { cockpit.saveWork(at: location.coordinate) } label: {
+                            Label(cockpit.workPlace == nil ? "تعيين الشغل هنا" : "تحديث الشغل", systemImage: "briefcase.fill")
+                                .font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.textPrimary)
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(Color.white.opacity(0.09)).clipShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .glassCard(cornerRadius: 20, padding: 16)
+            }
+            .padding(20)
+        }
+    }
+
+    private func tripStatBox(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 11)).foregroundColor(LiquidGlass.textMuted)
+            Text(value).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundColor(LiquidGlass.textPrimary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12).background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var displaySettingsPanel: some View {
@@ -162,7 +294,7 @@ struct TeslaControlCenterView: View {
                         Text("Geely Monjaro 2026 GCC")
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(LiquidGlass.textPrimary)
-                        Text("Monjaro Ultra OS v2.1 — Tesla V12 × Liquid Glass Edition")
+                        Text("Monjaro Ultra OS v2.2 — Tesla V12 × Liquid Glass Edition")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(LiquidGlass.iceBlue)
                     }

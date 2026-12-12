@@ -5,6 +5,7 @@ struct TeslaDrivingPaneView: View {
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var location: LocationManager
     @EnvironmentObject var media: MediaController
+    @EnvironmentObject var cockpit: CockpitIntelligenceManager
 
     let onOpenControls: () -> Void
     let onOpenCamera: () -> Void
@@ -22,7 +23,7 @@ struct TeslaDrivingPaneView: View {
     }
 
     private var isBraking: Bool {
-        liveSpeed == 0 || liveSpeed < prevSpeed - 2
+        liveSpeed == 0 || liveSpeed < prevSpeed - 2 || cockpit.isBraking
     }
 
     var body: some View {
@@ -112,7 +113,7 @@ struct TeslaDrivingPaneView: View {
 
             // MARK: - Center Animated Tesla-Style Road & Geely Monjaro Visualization
             ZStack {
-                TeslaRoadCanvas(speedKmh: liveSpeed, isBraking: isBraking)
+                TeslaRoadCanvas(speedKmh: liveSpeed, isBraking: isBraking, lateralG: cockpit.lateralG)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 // Quick Action Overlay Buttons flanking the car
@@ -146,6 +147,7 @@ struct TeslaDrivingPaneView: View {
             TabView(selection: $bottomCardPage) {
                 mediaMiniCard.tag(0)
                 engineMiniCard.tag(1)
+                tripMiniCard.tag(2)
             }
             .tabViewStyle(.page(indexDisplayMode: .automatic))
             .frame(height: 122)
@@ -251,6 +253,31 @@ struct TeslaDrivingPaneView: View {
         .buttonStyle(.plain)
     }
 
+    private var tripMiniCard: some View {
+        Button(action: onOpenControls) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("الرحلة والأداء المباشر")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(LiquidGlass.iceBlue)
+                    Text(String(format: "%.1f كم  •  أقصى سرعة %d", cockpit.tripDistanceKm, cockpit.maxSpeedKmh))
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundColor(LiquidGlass.textPrimary)
+                    Text(String(format: "أقصى جاذبية %.2fG  •  الطقس %@", cockpit.peakG, cockpit.tempC.map { "\($0)°C" } ?? "—"))
+                        .font(.system(size: 11, design: .rounded))
+                        .foregroundColor(LiquidGlass.textMuted)
+                }
+                Spacer()
+                Image(systemName: "gauge.with.dots.needle.67percent")
+                    .font(.system(size: 22))
+                    .foregroundColor(LiquidGlass.iceBlue)
+            }
+            .glassCard(cornerRadius: 20, padding: 14)
+            .padding(.horizontal, 2)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func miniMetricPill(icon: String, text: String, color: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: icon)
@@ -291,6 +318,7 @@ struct TeslaDrivingPaneView: View {
 struct TeslaRoadCanvas: View {
     let speedKmh: Int
     let isBraking: Bool
+    let lateralG: Double
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
@@ -359,7 +387,8 @@ struct TeslaRoadCanvas: View {
                 let carW = min(w * 0.34, 118.0)
                 let carH = carW * 1.98
                 let carY = h * 0.50
-                let carRect = CGRect(x: cx - carW / 2, y: carY - carH / 2, width: carW, height: carH)
+                let leanShift = max(-18.0, min(18.0, lateralG * 22.0))
+                let carRect = CGRect(x: cx - carW / 2 + leanShift, y: carY - carH / 2, width: carW, height: carH)
 
                 // Headlight LED beams ahead of car
                 var beamPath = Path()

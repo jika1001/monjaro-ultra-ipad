@@ -8,6 +8,7 @@ struct TeslaMapCanvasView: View {
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var location: LocationManager
     @EnvironmentObject var radar: TrafficCameraManager
+    @EnvironmentObject var cockpit: CockpitIntelligenceManager
     @Binding var focusedCamera: TrafficCameraItem?
     let onOpenRadar: () -> Void
     @Environment(\.openURL) private var openURL
@@ -32,6 +33,10 @@ struct TeslaMapCanvasView: View {
                 if let selected = selectedItem {
                     Marker(selected.name ?? "الوجهة", coordinate: selected.placemark.coordinate)
                         .tint(LiquidGlass.iceBlue)
+                }
+                if let parked = cockpit.parkedSpot {
+                    Marker("موقع المونجارو", systemImage: "car.fill", coordinate: parked.coordinate)
+                        .tint(LiquidGlass.emerald)
                 }
                 if let route = activeRoute {
                     MapPolyline(route.polyline)
@@ -99,9 +104,29 @@ struct TeslaMapCanvasView: View {
                         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
 
                         // Quick 1-Tap Local Destination Chips
-                        HStack(spacing: 8) {
-                            ForEach(radar.quickPlaces.prefix(3)) { place in
-                                quickChip(place.title, icon: place.icon) { performSearch(query: place.query) }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                quickChip("البيت", icon: "house.fill") {
+                                    if let h = cockpit.homePlace {
+                                        let item = MKMapItem(placemark: MKPlacemark(coordinate: h.coordinate))
+                                        item.name = "البيت"
+                                        selectDestination(item)
+                                    } else {
+                                        cockpit.saveHome(at: location.coordinate)
+                                    }
+                                }
+                                quickChip("الشغل", icon: "briefcase.fill") {
+                                    if let w = cockpit.workPlace {
+                                        let item = MKMapItem(placemark: MKPlacemark(coordinate: w.coordinate))
+                                        item.name = "الشغل"
+                                        selectDestination(item)
+                                    } else {
+                                        cockpit.saveWork(at: location.coordinate)
+                                    }
+                                }
+                                ForEach(radar.quickPlaces.prefix(3)) { place in
+                                    quickChip(place.title, icon: place.icon) { performSearch(query: place.query) }
+                                }
                             }
                         }
 
@@ -201,6 +226,18 @@ struct TeslaMapCanvasView: View {
 
                         Divider().frame(height: 14).background(Color.white.opacity(0.18))
 
+                        if let temp = cockpit.tempC {
+                            HStack(spacing: 4) {
+                                Image(systemName: cockpit.weatherSymbol)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(LiquidGlass.amber)
+                                Text("\(temp)°")
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .foregroundColor(LiquidGlass.textPrimary)
+                            }
+                            Divider().frame(height: 14).background(Color.white.opacity(0.18))
+                        }
+
                         Text(now, style: .time)
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .monospacedDigit()
@@ -277,9 +314,11 @@ struct TeslaMapCanvasView: View {
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true
             radar.updateForLocation(coordinate: location.coordinate, heading: location.headingDegrees, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
+            cockpit.ingestTelemetry(coordinate: location.coordinate, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
         }
         .onChange(of: location.coordinate.latitude) { _, _ in
             radar.updateForLocation(coordinate: location.coordinate, heading: location.headingDegrees, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
+            cockpit.ingestTelemetry(coordinate: location.coordinate, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
         }
         .onChange(of: focusedCamera) { _, cam in
             guard let cam else { return }
