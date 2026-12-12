@@ -1,0 +1,11 @@
+{
+  "version": "2.1.0",
+  "announcement": "تم تفعيل الرادار الحي (كاميرات السرعة والإشارات + Waze Live + 2GIS) والتحديث السحابي",
+  "alertRadiusMeters": 850,
+  "quickPlaces": [
+    { "id": "fuel", "title": "محطة بنزين", "query": "Gas Station", "icon": "fuelpump.fill" },
+    { "id": "coffee", "title": "كافيه", "query": "Coffee", "icon": "cup.and.saucer.fill" },
+    { "id": "parking", "title": "موقف", "query": "Parking", "icon": "parkingsign.circle.fill" }
+  ],
+  "customRadars": []
+}
