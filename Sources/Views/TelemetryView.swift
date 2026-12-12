@@ -39,6 +39,12 @@ struct TelemetryView: View {
                     gaugeTile(title: "مستوى الوقود", value: obd.fuelLevelPct > 0 ? "\(obd.fuelLevelPct)" : "--", unit: "%", icon: "fuelpump.fill")
                     gaugeTile(title: "حمل المحرك", value: "\(obd.engineLoadPct)", unit: "%", icon: "engine.combustion.fill")
                     gaugeTile(title: "جهد البطارية", value: obd.batteryVoltage > 0 ? String(format: "%.1f", obd.batteryVoltage) : "--", unit: "V", icon: "bolt.batteryblock.fill")
+                    gaugeTile(title: "وقت تشغيل المحرك", value: obd.engineRunTimeSec > 0 ? obd.formattedEngineRunTime : "--:--", unit: "وقت", icon: "clock.arrow.circlepath")
+                    gaugeTile(title: "ضغط التيربو", value: obd.boostKpa > 100 ? String(format: "%.2f", Double(obd.boostKpa - 100) / 100.0) : "0.00", unit: "BAR", icon: "wind")
+                    gaugeTile(title: "حرارة هواء السحب", value: obd.intakeAirTempC > 0 ? "\(obd.intakeAirTempC)" : "--", unit: "°C", icon: "aqi.medium")
+                    gaugeTile(title: "حرارة الزيت", value: obd.oilTempC > 0 ? "\(obd.oilTempC)" : "--", unit: "°C", icon: "drop.fill")
+                    gaugeTile(title: "دعسة البنزين", value: "\(obd.throttlePct)", unit: "%", icon: "pedal.accelerator.fill")
+                    gaugeTile(title: "منذ آخر فحص", value: obd.distSinceClearKm > 0 ? "\(obd.distSinceClearKm)" : "--", unit: "km", icon: "road.lanes")
                 }
 
                 // Diagnostics Bar

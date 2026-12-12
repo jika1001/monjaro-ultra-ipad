@@ -20,6 +20,8 @@ struct CockpitRootView: View {
     @EnvironmentObject var radar: TrafficCameraManager
 
     @State private var activeOverlay: TeslaOverlay = .none
+    @AppStorage("monjaroSplitRatio") private var splitRatio: Double = 0.33
+    @State private var isDraggingSplit: Bool = false
     @State private var nightDimmer: Bool = false
     @State private var focusedRadarCamera: TrafficCameraItem? = nil
     @State private var screenBrightness: Double = Double(UIScreen.main.brightness)
@@ -31,7 +33,7 @@ struct CockpitRootView: View {
             VStack(spacing: 0) {
                 // MARK: - Main Tesla V12 Split Workspace (33% Driving Pane | 67% Map & Overlays)
                 GeometryReader { geo in
-                    let leftWidth = max(320, min(geo.size.width * 0.33, 440))
+                    let leftWidth = max(290, min(geo.size.width * splitRatio, geo.size.width * 0.48))
 
                     HStack(spacing: 0) {
                         TeslaDrivingPaneView(
@@ -44,10 +46,30 @@ struct CockpitRootView: View {
                         )
                         .frame(width: leftWidth)
 
-                        // Subtle 1px platinum hairline separator
-                        Rectangle()
-                            .fill(Color.white.opacity(0.10))
-                            .frame(width: 1)
+                        // Tesla V12 Draggable Split Divider (Drag to resize, Double-Tap to reset 33%)
+                        ZStack {
+                            Rectangle()
+                                .fill(isDraggingSplit ? LiquidGlass.iceBlue.opacity(0.65) : Color.white.opacity(0.10))
+                                .frame(width: isDraggingSplit ? 2 : 1)
+                            Capsule()
+                                .fill(isDraggingSplit ? LiquidGlass.iceBlue : Color.white.opacity(0.32))
+                                .frame(width: 5, height: 54)
+                                .shadow(color: .black.opacity(0.5), radius: 4)
+                        }
+                        .frame(width: 18)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                                .onChanged { val in
+                                    isDraggingSplit = true
+                                    let ratio = val.location.x / max(geo.size.width, 1)
+                                    splitRatio = max(0.25, min(0.48, ratio))
+                                }
+                                .onEnded { _ in isDraggingSplit = false }
+                        )
+                        .onTapGesture(count: 2) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { splitRatio = 0.33 }
+                        }
 
                         // Right 67%: Persistent Map + Animated Floating Overlays
                         ZStack {

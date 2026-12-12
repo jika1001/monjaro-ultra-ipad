@@ -1,6 +1,14 @@
 import SwiftUI
 import MapKit
 import UIKit
+import WebKit
+
+enum MapEngineMode: String, CaseIterable, Identifiable {
+    case apple = "Apple Maps"
+    case waze = "Waze"
+    case twoGis = "2GIS"
+    var id: String { rawValue }
+}
 
 /// Right 67% Full-Bleed Tesla V12 Map Canvas with live MKLocalSearch, ETA routing,
 /// 3D / Satellite switching, and Tesla-style top-right status bar.
@@ -15,6 +23,7 @@ struct TeslaMapCanvasView: View {
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var useSatellite: Bool = false
+    @State private var mapEngine: MapEngineMode = .apple
     @State private var searchQuery: String = ""
     @State private var searchResults: [MKMapItem] = []
     @State private var selectedItem: MKMapItem? = nil
@@ -27,7 +36,12 @@ struct TeslaMapCanvasView: View {
 
     var body: some View {
         ZStack {
-            // Edge-to-Edge Live MapKit Canvas
+            // Edge-to-Edge Live Map Engine (Apple Maps / Waze / 2GIS)
+            if mapEngine == .waze, let url = URL(string: "https://www.waze.com/live-map?ll=\(location.coordinate.latitude),\(location.coordinate.longitude)&navigate=no&zoom=14") {
+                MainMapWebView(url: url).id(mapEngine).ignoresSafeArea()
+            } else if mapEngine == .twoGis, let url = URL(string: "https://2gis.ae/geo/\(location.coordinate.longitude),\(location.coordinate.latitude)") {
+                MainMapWebView(url: url).id(mapEngine).ignoresSafeArea()
+            } else {
             Map(position: $cameraPosition) {
                 UserAnnotation()
                 if let selected = selectedItem {
@@ -64,6 +78,7 @@ struct TeslaMapCanvasView: View {
             .mapControls {
                 MapCompass()
                 MapScaleView()
+            }
             }
 
             // MARK: - Top Overlay: Floating Search Pill (Left) + Status Bar (Right)
@@ -211,6 +226,26 @@ struct TeslaMapCanvasView: View {
                     .frame(maxWidth: 340)
 
                     Spacer()
+
+                    // Map Engine Switcher Pill (Apple Maps | Waze | 2GIS)
+                    HStack(spacing: 4) {
+                        ForEach(MapEngineMode.allCases) { mode in
+                            let active = mapEngine == mode
+                            Button { withAnimation(.easeInOut(duration: 0.2)) { mapEngine = mode } } label: {
+                                Text(mode.rawValue)
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(active ? .black : LiquidGlass.textPrimary)
+                                    .padding(.horizontal, 10).padding(.vertical, 6)
+                                    .background(active ? LiquidGlass.iceBlue : Color.clear)
+                                    .clipShape(Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(4)
+                    .background(.ultraThinMaterial)
+                    .background(LiquidGlass.surface.opacity(0.78))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().strokeBorder(LiquidGlass.hairlineGradient, lineWidth: 1))
 
                     // Tesla Top-Right Status Pill (Clock + Car Name + Battery + Signal)
                     HStack(spacing: 12) {
@@ -434,4 +469,19 @@ struct TeslaMapCanvasView: View {
             cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
         }
     }
+}
+
+
+private struct MainMapWebView: UIViewRepresentable {
+    let url: URL
+    func makeUIView(context: Context) -> WKWebView {
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.isOpaque = false
+        wv.backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.06, alpha: 1.0)
+        wv.load(URLRequest(url: url))
+        return wv
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }

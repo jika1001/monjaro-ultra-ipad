@@ -30,6 +30,18 @@ final class OBD2Manager: NSObject, ObservableObject {
     @Published var engineLoadPct: Int = 0
     @Published var throttlePct: Int = 0
     @Published var batteryVoltage: Double = 0.0
+    @Published var engineRunTimeSec: Int = 0
+    @Published var intakeAirTempC: Int = 0
+    @Published var boostKpa: Int = 0
+    @Published var oilTempC: Int = 0
+    @Published var distSinceClearKm: Int = 0
+
+    var formattedEngineRunTime: String {
+        let h = engineRunTimeSec / 3600
+        let m = (engineRunTimeSec % 3600) / 60
+        let s = engineRunTimeSec % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
     @Published var dtcCodes: [String] = []
     @Published var discoveredAdapters: [DiscoveredAdapter] = []
     @Published var connectedName: String? = nil
@@ -55,7 +67,7 @@ final class OBD2Manager: NSObject, ObservableObject {
     ]
 
     private let initCommands = ["ATZ", "ATE0", "ATL0", "ATS0", "ATSP0"]
-    private let pollCommands = ["010D", "010C", "0105", "012F", "0104", "0111", "ATRV"]
+    private let pollCommands = ["010D", "010C", "0105", "012F", "0104", "0111", "011F", "010F", "010B", "015C", "0131", "ATRV"]
 
     override init() {
         super.init()
@@ -65,7 +77,7 @@ final class OBD2Manager: NSObject, ObservableObject {
     func startScan() {
         if state == .demo {
             stopDemo()
-            speedKmh = 0; rpm = 0; coolantTempC = 0; fuelLevelPct = 0; engineLoadPct = 0; throttlePct = 0; batteryVoltage = 0
+            speedKmh = 0; rpm = 0; coolantTempC = 0; fuelLevelPct = 0; engineLoadPct = 0; throttlePct = 0; batteryVoltage = 0; engineRunTimeSec = 0; intakeAirTempC = 0; boostKpa = 0; oilTempC = 0; distSinceClearKm = 0
         }
         discoveredAdapters.removeAll()
         guard central.state == .poweredOn else {
@@ -125,7 +137,7 @@ final class OBD2Manager: NSObject, ObservableObject {
         if state == .demo {
             stopDemo()
             state = .disconnected
-            speedKmh = 0; rpm = 0; coolantTempC = 0; fuelLevelPct = 0; engineLoadPct = 0; throttlePct = 0; batteryVoltage = 0
+            speedKmh = 0; rpm = 0; coolantTempC = 0; fuelLevelPct = 0; engineLoadPct = 0; throttlePct = 0; batteryVoltage = 0; engineRunTimeSec = 0; intakeAirTempC = 0; boostKpa = 0; oilTempC = 0; distSinceClearKm = 0
         } else {
             disconnect()
             state = .demo
@@ -155,6 +167,11 @@ final class OBD2Manager: NSObject, ObservableObject {
         throttlePct = max(8, min(72, Int(22 + sin(demoPhase * 1.1) * 18)))
         coolantTempC = 88 + Int(sin(demoPhase * 0.15) * 2)
         batteryVoltage = 14.1 + (sin(demoPhase * 0.3) * 0.1)
+        engineRunTimeSec += 1
+        intakeAirTempC = 38 + Int(sin(demoPhase * 0.2) * 3)
+        boostKpa = max(100, min(215, 102 + Int(Double(throttlePct) * 1.4)))
+        oilTempC = 94 + Int(sin(demoPhase * 0.12) * 3)
+        distSinceClearKm = 1482
     }
 
     // MARK: - ELM327 Protocol
@@ -243,8 +260,18 @@ final class OBD2Manager: NSObject, ObservableObject {
                 if let a = Int(dataHex.prefix(2), radix: 16) { fuelLevelPct = (a * 100) / 255 }
             case "04": // Engine load (A * 100 / 255)
                 if let a = Int(dataHex.prefix(2), radix: 16) { engineLoadPct = (a * 100) / 255 }
-            case "11": // Throttle position (A * 100 / 255)
+            case "11":
                 if let a = Int(dataHex.prefix(2), radix: 16) { throttlePct = (a * 100) / 255 }
+            case "1F":
+                if dataHex.count >= 4, let a = Int(dataHex.prefix(2), radix: 16), let b = Int(dataHex.dropFirst(2).prefix(2), radix: 16) { engineRunTimeSec = (a * 256) + b }
+            case "0F":
+                if let a = Int(dataHex.prefix(2), radix: 16) { intakeAirTempC = a - 40 }
+            case "0B":
+                if let a = Int(dataHex.prefix(2), radix: 16) { boostKpa = a }
+            case "5C":
+                if let a = Int(dataHex.prefix(2), radix: 16) { oilTempC = a - 40 }
+            case "31":
+                if dataHex.count >= 4, let a = Int(dataHex.prefix(2), radix: 16), let b = Int(dataHex.dropFirst(2).prefix(2), radix: 16) { distSinceClearKm = (a * 256) + b }
             default: break
             }
         } else if let range = cleaned.range(of: "43") {
