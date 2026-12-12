@@ -77,9 +77,9 @@ struct TeslaMapCanvasView: View {
                         )
                         .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
 
-                        // Quick 1-Tap UAE Destination Chips
+                        // Quick 1-Tap Local Destination Chips
                         HStack(spacing: 8) {
-                            quickChip("محطة بنزين", icon: "fuelpump.fill") { performSearch(query: "ADNOC ENOC Gas Station") }
+                            quickChip("محطة بنزين", icon: "fuelpump.fill") { performSearch(query: "Gas Station") }
                             quickChip("كافيه", icon: "cup.and.saucer.fill") { performSearch(query: "Coffee") }
                             quickChip("موقف", icon: "parkingsign.circle.fill") { performSearch(query: "Parking") }
                         }
@@ -278,16 +278,24 @@ struct TeslaMapCanvasView: View {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         isSearching = true
+        let userLoc = CLLocation(latitude: location.coordinate.latitude, longitude: location.coordinate.longitude)
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = trimmed
+        req.resultTypes = .pointOfInterest
         req.region = MKCoordinateRegion(
             center: location.coordinate,
-            span: MKCoordinateSpan(latitudeDelta: 0.25, longitudeDelta: 0.25)
+            latitudinalMeters: 12_000,
+            longitudinalMeters: 12_000
         )
         MKLocalSearch(request: req).start { response, _ in
             Task { @MainActor in
                 isSearching = false
-                searchResults = response?.mapItems ?? []
+                let items = response?.mapItems ?? []
+                searchResults = items.sorted { a, b in
+                    let la = CLLocation(latitude: a.placemark.coordinate.latitude, longitude: a.placemark.coordinate.longitude)
+                    let lb = CLLocation(latitude: b.placemark.coordinate.latitude, longitude: b.placemark.coordinate.longitude)
+                    return la.distance(from: userLoc) < lb.distance(from: userLoc)
+                }
             }
         }
     }

@@ -63,7 +63,10 @@ final class OBD2Manager: NSObject, ObservableObject {
     }
 
     func startScan() {
-        stopDemo()
+        if state == .demo {
+            stopDemo()
+            speedKmh = 0; rpm = 0; coolantTempC = 0; fuelLevelPct = 0; engineLoadPct = 0; throttlePct = 0; batteryVoltage = 0
+        }
         discoveredAdapters.removeAll()
         guard central.state == .poweredOn else {
             lastRawLog = "فعّل البلوتوث على الآيباد أولاً"

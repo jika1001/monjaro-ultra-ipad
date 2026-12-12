@@ -78,7 +78,7 @@ struct TeslaControlCenterView: View {
                 .padding(.bottom, 14)
             }
             .padding(.horizontal, 12)
-            .frame(width: 240)
+            .frame(width: 195)
             .background(LiquidGlass.surface.opacity(0.95))
 
             Divider().background(Color.white.opacity(0.10))
