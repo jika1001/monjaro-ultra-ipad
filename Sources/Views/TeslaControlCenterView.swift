@@ -18,6 +18,7 @@ struct TeslaControlCenterView: View {
     }
 
     @EnvironmentObject var obd: OBD2Manager
+    @EnvironmentObject var radar: TrafficCameraManager
     @Binding var nightDimmer: Bool
     let onClose: () -> Void
 
@@ -161,12 +162,39 @@ struct TeslaControlCenterView: View {
                         Text("Geely Monjaro 2026 GCC")
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(LiquidGlass.textPrimary)
-                        Text("Monjaro Ultra OS v2.0 — Tesla V12 × Liquid Glass Edition")
+                        Text("Monjaro Ultra OS v2.1 — Tesla V12 × Liquid Glass Edition")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(LiquidGlass.iceBlue)
                     }
                 }
                 .glassCard(cornerRadius: 22, padding: 20)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("التحديث السحابي (Cloud OTA)")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(LiquidGlass.textPrimary)
+                        Spacer()
+                        Text("v\(radar.cloudVersion)")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                            .foregroundColor(LiquidGlass.emerald)
+                    }
+                    if let msg = radar.cloudAnnouncement {
+                        Text(msg).font(.system(size: 12)).foregroundColor(LiquidGlass.textMuted)
+                    }
+                    Button {
+                        Task { await radar.syncCloudConfig() }
+                    } label: {
+                        HStack {
+                            Image(systemName: "icloud.and.arrow.down.fill")
+                            Text(radar.isSyncingCloud ? "جاري المزامنة..." : "تحديث سحابي الآن")
+                        }
+                        .font(.system(size: 13, weight: .bold)).foregroundColor(.black)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(LiquidGlass.iceBlue).clipShape(Capsule())
+                    }.buttonStyle(.plain)
+                }
+                .glassCard(cornerRadius: 20, padding: 18)
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("التشغيل التلقائي عبر Apple Shortcuts")

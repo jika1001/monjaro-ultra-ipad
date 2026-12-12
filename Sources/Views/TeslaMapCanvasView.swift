@@ -7,6 +7,9 @@ import UIKit
 struct TeslaMapCanvasView: View {
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var location: LocationManager
+    @EnvironmentObject var radar: TrafficCameraManager
+    @Binding var focusedCamera: TrafficCameraItem?
+    let onOpenRadar: () -> Void
     @Environment(\.openURL) private var openURL
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
@@ -17,6 +20,7 @@ struct TeslaMapCanvasView: View {
     @State private var activeRoute: MKRoute? = nil
     @State private var isSearching: Bool = false
     @State private var now = Date()
+    @State private var selectedRadar: TrafficCameraItem? = nil
 
     private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -32,6 +36,23 @@ struct TeslaMapCanvasView: View {
                 if let route = activeRoute {
                     MapPolyline(route.polyline)
                         .stroke(LiquidGlass.iceBlue, lineWidth: 6)
+                }
+                if radar.showCamerasOnMap {
+                    ForEach(radar.cameras) { cam in
+                        Annotation(cam.type.arabicTitle, coordinate: cam.coordinate) {
+                            Button { selectedRadar = cam } label: {
+                                ZStack {
+                                    Circle().fill(cam.type.tintColor).frame(width: 28, height: 28)
+                                        .shadow(color: cam.type.tintColor.opacity(0.6), radius: 5)
+                                    if let limit = cam.speedLimit {
+                                        Text("\(limit)").font(.system(size: 10, weight: .black, design: .rounded)).foregroundColor(.white)
+                                    } else {
+                                        Image(systemName: cam.type.sfSymbol).font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+                                    }
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }
                 }
             }
             .mapStyle(useSatellite ? .hybrid(elevation: .realistic) : .standard(elevation: .realistic, emphasis: .muted))
@@ -79,9 +100,9 @@ struct TeslaMapCanvasView: View {
 
                         // Quick 1-Tap Local Destination Chips
                         HStack(spacing: 8) {
-                            quickChip("محطة بنزين", icon: "fuelpump.fill") { performSearch(query: "Gas Station") }
-                            quickChip("كافيه", icon: "cup.and.saucer.fill") { performSearch(query: "Coffee") }
-                            quickChip("موقف", icon: "parkingsign.circle.fill") { performSearch(query: "Parking") }
+                            ForEach(radar.quickPlaces.prefix(3)) { place in
+                                quickChip(place.title, icon: place.icon) { performSearch(query: place.query) }
+                            }
                         }
 
                         // Search Results Dropdown
@@ -210,10 +231,35 @@ struct TeslaMapCanvasView: View {
 
                 Spacer()
 
+                if let alertCam = radar.activeAlertCamera ?? selectedRadar {
+                    HStack(spacing: 12) {
+                        Image(systemName: alertCam.type.sfSymbol)
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundColor(alertCam.type.tintColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(alertCam.type.arabicTitle + (alertCam.speedLimit.map { " • الحد \($0)" } ?? ""))
+                                .font(.system(size: 14, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                            Text((radar.activeAlertCamera != nil ? "\(radar.activeAlertRelativeDir) • \(radar.formattedDistance(radar.activeAlertDistance))" : alertCam.label) + (alertCam.directionText.map { " • العدسة: \($0)" } ?? ""))
+                                .font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
+                        }
+                        Spacer()
+                        Button { selectedRadar = nil; onOpenRadar() } label: {
+                            Text("تفاصيل").font(.system(size: 12, weight: .bold)).foregroundColor(.black)
+                                .padding(.horizontal, 12).padding(.vertical, 6).background(LiquidGlass.iceBlue).clipShape(Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(.ultraThinMaterial).background(LiquidGlass.surface.opacity(0.88))
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(alertCam.type.tintColor.opacity(0.8), lineWidth: 1.5))
+                    .padding(.horizontal, 24).padding(.bottom, 8)
+                }
+
                 // Bottom-Right Floating Map Controls
                 HStack {
                     Spacer()
                     VStack(spacing: 10) {
+                        mapControlButton(icon: "dot.radiowaves.left.and.right", active: radar.showCamerasOnMap) { onOpenRadar() }
                         mapControlButton(icon: useSatellite ? "map.fill" : "globe.europe.africa.fill", active: useSatellite) {
                             useSatellite.toggle()
                         }
@@ -230,6 +276,17 @@ struct TeslaMapCanvasView: View {
         }
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true
+            radar.updateForLocation(coordinate: location.coordinate, heading: location.headingDegrees, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
+        }
+        .onChange(of: location.coordinate.latitude) { _, _ in
+            radar.updateForLocation(coordinate: location.coordinate, heading: location.headingDegrees, speedKmh: max(obd.speedKmh, location.gpsSpeedKmh))
+        }
+        .onChange(of: focusedCamera) { _, cam in
+            guard let cam else { return }
+            selectedRadar = cam
+            withAnimation {
+                cameraPosition = .region(MKCoordinateRegion(center: cam.coordinate, span: MKCoordinateSpan(latitudeDelta: 0.012, longitudeDelta: 0.012)))
+            }
         }
         .onReceive(clockTimer) { now = $0 }
     }

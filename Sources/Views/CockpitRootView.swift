@@ -6,6 +6,7 @@ enum TeslaOverlay: Equatable {
     case theater
     case camera
     case apps
+    case radar
 }
 
 /// Monjaro Ultra v2.0 — Full Tesla V12 OS Cockpit Shell for 12.9" iPad Pro M2.
@@ -16,9 +17,11 @@ struct CockpitRootView: View {
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var location: LocationManager
     @EnvironmentObject var media: MediaController
+    @EnvironmentObject var radar: TrafficCameraManager
 
     @State private var activeOverlay: TeslaOverlay = .none
     @State private var nightDimmer: Bool = false
+    @State private var focusedRadarCamera: TrafficCameraItem? = nil
     @State private var screenBrightness: Double = Double(UIScreen.main.brightness)
 
     var body: some View {
@@ -48,7 +51,7 @@ struct CockpitRootView: View {
 
                         // Right 67%: Persistent Map + Animated Floating Overlays
                         ZStack {
-                            TeslaMapCanvasView()
+                            TeslaMapCanvasView(focusedCamera: $focusedRadarCamera, onOpenRadar: { toggleOverlay(.radar) })
 
                             if activeOverlay != .none {
                                 Color.black.opacity(0.35)
@@ -148,6 +151,16 @@ struct CockpitRootView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LiquidGlass.hairlineGradient, lineWidth: 1))
+        case .radar:
+            TeslaTrafficRadarView(
+                onFocusCamera: { cam in
+                    focusedRadarCamera = cam
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
+                },
+                onClose: {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
+                }
+            )
         case .none:
             EmptyView()
         }
@@ -179,6 +192,9 @@ struct CockpitRootView: View {
             HStack(spacing: 16) {
                 dockIcon(icon: "map.fill", label: "الخرائط", active: activeOverlay == .none) {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
+                }
+                dockIcon(icon: "dot.radiowaves.left.and.right", label: "الرادار", active: activeOverlay == .radar) {
+                    toggleOverlay(.radar)
                 }
                 dockIcon(icon: "play.tv.fill", label: "السينما", active: activeOverlay == .theater) {
                     toggleOverlay(.theater)

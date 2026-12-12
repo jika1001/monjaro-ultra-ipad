@@ -5,6 +5,7 @@ struct MonjaroUltraApp: App {
     @StateObject private var obd = OBD2Manager()
     @StateObject private var location = LocationManager()
     @StateObject private var media = MediaController()
+    @StateObject private var radar = TrafficCameraManager()
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,7 @@ struct MonjaroUltraApp: App {
                 .environmentObject(obd)
                 .environmentObject(location)
                 .environmentObject(media)
+                .environmentObject(radar)
                 .preferredColorScheme(.dark)
                 .statusBarHidden(true)
                 .persistentSystemOverlays(.hidden)
