@@ -92,7 +92,7 @@ struct TeslaDrivingPaneView: View {
                     miniMetricPill(
                         icon: "fuelpump.fill",
                         text: obd.fuelLevelPct > 0 ? "\(obd.fuelLevelPct)%" : "—%",
-                        color: obd.fuelLevelPct in 1...15 ? LiquidGlass.amber : LiquidGlass.emerald
+                        color: (1...15).contains(obd.fuelLevelPct) ? LiquidGlass.amber : LiquidGlass.emerald
                     )
                     miniMetricPill(
                         icon: "thermometer.medium",
