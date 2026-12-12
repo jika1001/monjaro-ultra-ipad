@@ -125,10 +125,11 @@ struct TeslaControlCenterView: View {
                             .font(.system(size: 14, weight: .bold, design: .rounded))
                             .foregroundColor(LiquidGlass.iceBlue)
                     }
-                    Slider(value: $brightness, in: 0.08...1.0) { _ in
-                        UIScreen.main.brightness = CGFloat(brightness)
-                    }
-                    .tint(LiquidGlass.iceBlue)
+                    Slider(value: $brightness, in: 0.08...1.0)
+                        .tint(LiquidGlass.iceBlue)
+                        .onChange(of: brightness) { _, newVal in
+                            UIScreen.main.brightness = CGFloat(newVal)
+                        }
                 }
                 .glassCard(cornerRadius: 20, padding: 18)
 

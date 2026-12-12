@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 
 /// Right 67% Full-Bleed Tesla V12 Map Canvas with live MKLocalSearch, ETA routing,
 /// 3D / Satellite switching, and Tesla-style top-right status bar.
@@ -87,7 +88,7 @@ struct TeslaMapCanvasView: View {
                         if !searchResults.isEmpty {
                             ScrollView {
                                 VStack(spacing: 0) {
-                                    ForEach(searchResults.prefix(5), id: \.self) { item in
+                                    ForEach(Array(searchResults.prefix(5)), id: \.self) { item in
                                         Button {
                                             selectDestination(item)
                                         } label: {
