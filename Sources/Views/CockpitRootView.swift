@@ -1,150 +1,273 @@
 import SwiftUI
 
-enum CockpitTab: String, CaseIterable, Identifiable {
-    case dashboard, maps, telemetry, camera, apps
-    var id: String { rawValue }
-
-    var icon: String {
-        switch self {
-        case .dashboard: return "gauge.with.dots.needle.67percent"
-        case .maps:      return "map.fill"
-        case .telemetry: return "waveform.path.ecg"
-        case .camera:    return "video.fill"
-        case .apps:      return "square.grid.2x2.fill"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .dashboard: return "القيادة"
-        case .maps:      return "الخرائط"
-        case .telemetry: return "السيارة"
-        case .camera:    return "الكاميرا"
-        case .apps:      return "التطبيقات"
-        }
-    }
+enum TeslaOverlay: Equatable {
+    case none
+    case controls
+    case theater
+    case camera
+    case apps
 }
 
+/// Monjaro Ultra v2.0 — Full Tesla V12 OS Cockpit Shell for 12.9" iPad Pro M2.
+/// Left 33%: Persistent Driving Visualization, Speed, PRND, Animated Road & Swipeable Media Card.
+/// Right 67%: Edge-to-Edge Live Map with frosted floating overlays for Theater, Camera, Apps & Controls.
+/// Bottom Bar: Persistent Tesla V12 Dock (Car Controls, App Icons, Brightness & Night Dimmer).
 struct CockpitRootView: View {
     @EnvironmentObject var obd: OBD2Manager
     @EnvironmentObject var location: LocationManager
-    @State private var activeTab: CockpitTab = .dashboard
-    @State private var nightDimmer: Bool = false
-    @State private var now = Date()
+    @EnvironmentObject var media: MediaController
 
-    private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+    @State private var activeOverlay: TeslaOverlay = .none
+    @State private var nightDimmer: Bool = false
+    @State private var screenBrightness: Double = Double(UIScreen.main.brightness)
 
     var body: some View {
         ZStack {
-            // Deep Carbon atmospheric backdrop with subtle Ice Blue horizon glow
             LiquidGlass.canvas.ignoresSafeArea()
-            RadialGradient(
-                colors: [LiquidGlass.iceBlue.opacity(0.11), Color.clear],
-                center: .topLeading,
-                startRadius: 40,
-                endRadius: 680
-            )
-            .ignoresSafeArea()
 
-            HStack(spacing: 16) {
-                // Left Persistent CarPlay Ultra Liquid Glass Dock
-                sideDock
+            VStack(spacing: 0) {
+                // MARK: - Main Tesla V12 Split Workspace (33% Driving Pane | 67% Map & Overlays)
+                GeometryReader { geo in
+                    let leftWidth = max(320, min(geo.size.width * 0.33, 440))
 
-                // Active Workspace
-                Group {
-                    switch activeTab {
-                    case .dashboard: DashboardView(onOpenMaps: { activeTab = .maps }, onOpenTelemetry: { activeTab = .telemetry })
-                    case .maps:      FullscreenMapView()
-                    case .telemetry: TelemetryView()
-                    case .camera:    CarCameraView()
-                    case .apps:      AppsHubView(onConnectObd: { activeTab = .telemetry })
+                    HStack(spacing: 0) {
+                        TeslaDrivingPaneView(
+                            onOpenControls: { toggleOverlay(.controls) },
+                            onOpenCamera: { toggleOverlay(.camera) },
+                            onToggleNightDimmer: {
+                                withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
+                            },
+                            nightDimmer: nightDimmer
+                        )
+                        .frame(width: leftWidth)
+
+                        // Subtle 1px platinum hairline separator
+                        Rectangle()
+                            .fill(Color.white.opacity(0.10))
+                            .frame(width: 1)
+
+                        // Right 67%: Persistent Map + Animated Floating Overlays
+                        ZStack {
+                            TeslaMapCanvasView()
+
+                            if activeOverlay != .none {
+                                Color.black.opacity(0.35)
+                                    .onTapGesture {
+                                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                            activeOverlay = .none
+                                        }
+                                    }
+
+                                overlayContent
+                                    .padding(18)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .padding(16)
 
-            // Optional Night Dimmer overlay for comfortable highway night driving
+                // MARK: - Bottom Persistent Tesla V12 Dock
+                teslaBottomDock
+            }
+
             if nightDimmer {
                 Color.black.opacity(0.45)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             }
         }
-        .onReceive(clockTimer) { now = $0 }
     }
 
-    private var sideDock: some View {
-        VStack(spacing: 14) {
-            // Live Time + Connection Status Indicators
-            VStack(spacing: 4) {
-                Text(now, style: .time)
-                    .font(.system(size: 19, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(LiquidGlass.textPrimary)
-
-                HStack(spacing: 6) {
-                    statusDot(active: obd.state == .connected || obd.state == .demo, color: obd.state == .connected ? LiquidGlass.emerald : LiquidGlass.iceBlue)
-                    statusDot(active: location.hasFix, color: LiquidGlass.iceSoft)
-                }
+    @ViewBuilder
+    private var overlayContent: some View {
+        switch activeOverlay {
+        case .controls:
+            TeslaControlCenterView(nightDimmer: $nightDimmer) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
             }
-            .padding(.top, 6)
-
-            Divider().background(Color.white.opacity(0.12))
-
-            // Primary CarPlay Ultra Navigation Icons
-            VStack(spacing: 10) {
-                ForEach(CockpitTab.allCases) { tab in
-                    let selected = activeTab == tab
+        case .theater:
+            TeslaTheaterView {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
+            }
+        case .camera:
+            VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "video.fill").foregroundColor(LiquidGlass.iceBlue)
+                    Text("كاميرا السيارة (USB-C / داش كام)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(LiquidGlass.textPrimary)
+                    Spacer()
                     Button {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
-                            activeTab = tab
-                        }
+                        withAnimation { activeOverlay = .none }
                     } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 20, weight: .semibold))
-                            Text(tab.label)
-                                .font(.system(size: 10, weight: .medium))
-                        }
-                        .frame(width: 66, height: 60)
-                        .foregroundColor(selected ? LiquidGlass.textPrimary : LiquidGlass.textMuted)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(selected ? LiquidGlass.iceBlue.opacity(0.24) : Color.white.opacity(0.03))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(selected ? LiquidGlass.iceBlue.opacity(0.75) : Color.white.opacity(0.08), lineWidth: 1)
-                        )
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(LiquidGlass.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(Circle())
                     }
                     .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(LiquidGlass.surface.opacity(0.95))
+
+                CarCameraView()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LiquidGlass.hairlineGradient, lineWidth: 1))
+        case .apps:
+            VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "square.grid.2x2.fill").foregroundColor(LiquidGlass.iceBlue)
+                    Text("تطبيقات المونجارو")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(LiquidGlass.textPrimary)
+                    Spacer()
+                    Button {
+                        withAnimation { activeOverlay = .none }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(LiquidGlass.textPrimary)
+                            .frame(width: 34, height: 34)
+                            .background(Color.white.opacity(0.10))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(LiquidGlass.surface.opacity(0.95))
+
+                AppsHubView(onConnectObd: { activeOverlay = .controls })
+                    .padding(14)
+                    .background(LiquidGlass.canvas.opacity(0.96))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(LiquidGlass.hairlineGradient, lineWidth: 1))
+        case .none:
+            EmptyView()
+        }
+    }
+
+    private var teslaBottomDock: some View {
+        HStack(spacing: 0) {
+            // Far Left: Tesla Car Controls Button
+            Button {
+                toggleOverlay(.controls)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "car.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                    Text("السيارة")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundColor(activeOverlay == .controls ? LiquidGlass.iceBlue : LiquidGlass.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(activeOverlay == .controls ? LiquidGlass.iceBlue.opacity(0.20) : Color.white.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            // Center: Tesla App Dock Icons
+            HStack(spacing: 16) {
+                dockIcon(icon: "map.fill", label: "الخرائط", active: activeOverlay == .none) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
+                }
+                dockIcon(icon: "play.tv.fill", label: "السينما", active: activeOverlay == .theater) {
+                    toggleOverlay(.theater)
+                }
+                dockIcon(icon: "video.fill", label: "الكاميرا", active: activeOverlay == .camera) {
+                    toggleOverlay(.camera)
+                }
+                dockIcon(icon: "waveform.path.ecg", label: "OBD-II", active: activeOverlay == .controls) {
+                    toggleOverlay(.controls)
+                }
+                dockIcon(icon: "square.grid.2x2.fill", label: "التطبيقات", active: activeOverlay == .apps) {
+                    toggleOverlay(.apps)
                 }
             }
 
             Spacer()
 
-            // Night Dimmer Toggle
-            Button {
-                withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
-            } label: {
-                Image(systemName: nightDimmer ? "moon.fill" : "sun.max.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(nightDimmer ? LiquidGlass.iceBlue : LiquidGlass.textMuted)
-                    .frame(width: 52, height: 44)
-                    .background(Color.white.opacity(0.05))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            // Far Right: Quick Brightness & Night Dimmer (Tesla Style)
+            HStack(spacing: 10) {
+                Button {
+                    screenBrightness = max(0.10, screenBrightness - 0.15)
+                    UIScreen.main.brightness = CGFloat(screenBrightness)
+                } label: {
+                    Image(systemName: "minus")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(LiquidGlass.textMuted)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+
+                Image(systemName: "sun.max.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(LiquidGlass.textPrimary)
+
+                Button {
+                    screenBrightness = min(1.0, screenBrightness + 0.15)
+                    UIScreen.main.brightness = CGFloat(screenBrightness)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(LiquidGlass.textMuted)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+
+                Divider().frame(height: 20).background(Color.white.opacity(0.16))
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
+                } label: {
+                    Image(systemName: nightDimmer ? "moon.fill" : "moon")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(nightDimmer ? LiquidGlass.iceBlue : LiquidGlass.textMuted)
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            .padding(.bottom, 4)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.05))
+            .clipShape(Capsule())
         }
-        .frame(width: 86)
-        .glassCard(cornerRadius: 28, padding: 10)
+        .padding(.horizontal, 20)
+        .frame(height: 68)
+        .background(Color(red: 0.025, green: 0.033, blue: 0.048))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1)
+        }
     }
 
-    private func statusDot(active: Bool, color: Color) -> some View {
-        Circle()
-            .fill(active ? color : Color.white.opacity(0.18))
-            .frame(width: 7, height: 7)
+    private func dockIcon(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 10, weight: .medium))
+            }
+            .foregroundColor(active ? LiquidGlass.iceBlue : LiquidGlass.textMuted)
+            .frame(width: 68, height: 50)
+            .background(active ? LiquidGlass.iceBlue.opacity(0.16) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func toggleOverlay(_ target: TeslaOverlay) {
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+            activeOverlay = (activeOverlay == target) ? .none : target
+        }
     }
 }
