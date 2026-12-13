@@ -183,9 +183,7 @@ final class TrafficCameraManager: ObservableObject {
         rebuildMergedCameras()
         lastStatus = cameras.isEmpty
             ? "لم يتم العثور على رادارات قريبة — تأكد من الإنترنت"
-            : "تم رصد \(cameras.count) كاميرا وتنبيه (OSM: \(osmCameras.count) • Waze: \(wazeAlerts.count))" else {
-            lastStatus = cameras.isEmpty ? "تأكد من الاتصال بالإنترنت للمسح" : "وضع الأوفلاين — \(cameras.count) كاميرا محفوظة"
-        }
+            : "تم رصد \(cameras.count) كاميرا وتنبيه (OSM: \(osmCameras.count) • Waze: \(wazeAlerts.count))"
     }
 
     private func fetchWazeLiveAlerts(around coord: CLLocationCoordinate2D) async -> [TrafficCameraItem] {
