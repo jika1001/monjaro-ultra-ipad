@@ -105,6 +105,7 @@ final class TrafficCameraManager: ObservableObject {
     ]
 
     private var osmCameras: [TrafficCameraItem] = []
+    private var wazeAlerts: [TrafficCameraItem] = []
     private var cloudCameras: [TrafficCameraItem] = []
     private var userMarkers: [TrafficCameraItem] = []
     private var lastFetchLocation: CLLocation? = nil
@@ -172,15 +173,59 @@ final class TrafficCameraManager: ObservableObject {
         }
 
         isLoading = false
+        let liveWaze = await fetchWazeLiveAlerts(around: coord)
+        wazeAlerts = liveWaze
         if let result = fetched {
             lastFetchLocation = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
             osmCameras = result
-            rebuildMergedCameras()
             saveCachedCameras()
-            lastStatus = "تم رصد \(cameras.count) كاميرا ورادار في محيط 15 كم"
-        } else {
+        }
+        rebuildMergedCameras()
+        lastStatus = cameras.isEmpty
+            ? "لم يتم العثور على رادارات قريبة — تأكد من الإنترنت"
+            : "تم رصد \(cameras.count) كاميرا وتنبيه (OSM: \(osmCameras.count) • Waze: \(wazeAlerts.count))" else {
             lastStatus = cameras.isEmpty ? "تأكد من الاتصال بالإنترنت للمسح" : "وضع الأوفلاين — \(cameras.count) كاميرا محفوظة"
         }
+    }
+
+    private func fetchWazeLiveAlerts(around coord: CLLocationCoordinate2D) async -> [TrafficCameraItem] {
+        let d = 0.14
+        let urlStr = "https://www.waze.com/live-map/api/georss?top=\(coord.latitude + d)&bottom=\(coord.latitude - d)&left=\(coord.longitude - d)&right=\(coord.longitude + d)&env=row&types=alerts"
+        guard let url = URL(string: urlStr) else { return [] }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        req.setValue("https://www.waze.com/live-map", forHTTPHeaderField: "Referer")
+        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let alerts = json["alerts"] as? [[String: Any]] else { return [] }
+            var out: [TrafficCameraItem] = []
+            for a in alerts {
+                guard let uuid = a["uuid"] as? String,
+                      let loc = a["location"] as? [String: Any],
+                      let lat = loc["y"] as? Double, let lon = loc["x"] as? Double,
+                      let rawType = a["type"] as? String else { continue }
+                let street = (a["street"] as? String) ?? (a["city"] as? String) ?? ""
+                let sub = (a["subtype"] as? String) ?? ""
+                let camType: TrafficCameraType
+                let title: String
+                switch rawType {
+                case "POLICE":
+                    camType = .hazard
+                    title = sub.contains("HIDING") ? "دورية شرطة مخفية (Waze)" : "دورية شرطة (Waze)"
+                case "ACCIDENT":
+                    camType = .redLight
+                    title = "حادث مروري (Waze)"
+                case "ROAD_CLOSED", "HAZARD":
+                    camType = .hazard
+                    title = street.isEmpty ? "تنبيه طريق (Waze)" : "تنبيه: \(street)"
+                default: continue
+                }
+                out.append(TrafficCameraItem(id: "waze_\(uuid)", latitude: lat, longitude: lon, type: camType, speedLimit: nil, directionText: street.isEmpty ? "بلاغ Waze حي" : street, label: title, source: "Waze"))
+            }
+            return out
+        } catch { return [] }
     }
 
     private func queryOverpass(endpoint: String, query: String) async -> [TrafficCameraItem]? {
@@ -190,7 +235,7 @@ final class TrafficCameraManager: ObservableObject {
         req.timeoutInterval = 18
         req.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         req.setValue("MonjaroUltra-iPad/2.1", forHTTPHeaderField: "User-Agent")
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        var allowed = CharacterSet.alphanumerics; allowed.insert(charactersIn: "-._*"); let encoded = query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
         req.httpBody = "data=\(encoded)".data(using: .utf8)
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
@@ -326,7 +371,7 @@ final class TrafficCameraManager: ObservableObject {
     }
 
     private func evaluateProximityAlert(userLocation: CLLocation, heading: Double, speedKmh: Int) {
-        let candidates = cameras.filter { $0.type != .surveillance }
+        let candidates = cameras.filter { $0.type != .surveillance && !(speedKmh < 5 && $0.source == "User") }
         var closest: (TrafficCameraItem, Double)? = nil
         for cam in candidates {
             let d = userLocation.distance(from: CLLocation(latitude: cam.latitude, longitude: cam.longitude))
@@ -367,7 +412,7 @@ final class TrafficCameraManager: ObservableObject {
     private func rebuildMergedCameras() {
         var combined: [TrafficCameraItem] = []
         var seen = Set<String>()
-        for c in (userMarkers + cloudCameras + osmCameras) where !seen.contains(c.id) {
+        for c in (userMarkers + wazeAlerts + cloudCameras + osmCameras) where !seen.contains(c.id) {
             seen.insert(c.id); combined.append(c)
         }
         cameras = combined

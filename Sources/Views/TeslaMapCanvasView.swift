@@ -37,10 +37,10 @@ struct TeslaMapCanvasView: View {
     var body: some View {
         ZStack {
             // Edge-to-Edge Live Map Engine (Apple Maps / Waze / 2GIS)
-            if mapEngine == .waze, let url = URL(string: "https://www.waze.com/live-map?ll=\(location.coordinate.latitude),\(location.coordinate.longitude)&navigate=no&zoom=14") {
-                MainMapWebView(url: url).id(mapEngine).ignoresSafeArea()
+            if mapEngine == .waze, let url = URL(string: "https://embed.waze.com/iframe?zoom=14&lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&ct=livemap") {
+                MainMapWebView(url: url, darkInvert: true).id(mapEngine).ignoresSafeArea()
             } else if mapEngine == .twoGis, let url = URL(string: "https://2gis.ae/geo/\(location.coordinate.longitude),\(location.coordinate.latitude)") {
-                MainMapWebView(url: url).id(mapEngine).ignoresSafeArea()
+                MainMapWebView(url: url, darkInvert: true).id(mapEngine).ignoresSafeArea()
             } else {
             Map(position: $cameraPosition) {
                 UserAnnotation()
@@ -84,7 +84,7 @@ struct TeslaMapCanvasView: View {
             // MARK: - Top Overlay: Floating Search Pill (Left) + Status Bar (Right)
             VStack {
                 HStack(alignment: .top, spacing: 12) {
-                    // Tesla-style Floating Search & Quick Destinations Card
+                    if mapEngine == .apple {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
@@ -224,6 +224,7 @@ struct TeslaMapCanvasView: View {
                         }
                     }
                     .frame(maxWidth: 340)
+                    }
 
                     Spacer()
 
@@ -253,7 +254,7 @@ struct TeslaMapCanvasView: View {
                             Circle()
                                 .fill(obd.state == .connected ? LiquidGlass.emerald : (obd.state == .demo ? LiquidGlass.iceBlue : LiquidGlass.textMuted.opacity(0.5)))
                                 .frame(width: 8, height: 8)
-                            Text("GEELY MONJARO")
+                            Text("MONJARO").lineLimit(1).fixedSize(horizontal: true, vertical: false)
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .tracking(1.0)
                                 .foregroundColor(LiquidGlass.textMuted)
@@ -315,6 +316,9 @@ struct TeslaMapCanvasView: View {
                                 .font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
                         }
                         Spacer()
+                        Button { selectedRadar = nil; radar.activeAlertCamera = nil } label: {
+                            Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundColor(LiquidGlass.textPrimary).frame(width: 28, height: 28).background(Color.white.opacity(0.12)).clipShape(Circle())
+                        }.buttonStyle(.plain)
                         Button { selectedRadar = nil; onOpenRadar() } label: {
                             Text("تفاصيل").font(.system(size: 12, weight: .bold)).foregroundColor(.black)
                                 .padding(.horizontal, 12).padding(.vertical, 6).background(LiquidGlass.iceBlue).clipShape(Capsule())
@@ -474,9 +478,15 @@ struct TeslaMapCanvasView: View {
 
 private struct MainMapWebView: UIViewRepresentable {
     let url: URL
+    var darkInvert: Bool = false
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
+        if darkInvert {
+            let css = "html { filter: invert(92%) hue-rotate(180deg) brightness(0.95) contrast(1.05) !important; background: #080b10 !important; } [class*=download], [class*=banner], [class*=promo] { display: none !important; }"
+            let js = "var s=document.createElement('style');s.innerHTML='\(css)';document.head.appendChild(s);"
+            cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
+        }
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.isOpaque = false
         wv.backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.06, alpha: 1.0)

@@ -12,6 +12,8 @@ struct TeslaDrivingPaneView: View {
     let onToggleNightDimmer: () -> Void
     let nightDimmer: Bool
 
+    @AppStorage("monjaroPaint") private var paintName: String = "silver"
+    @AppStorage("monjaroDriveMode") private var driveMode: String = "COMFORT"
     @State private var speedLimit: Int = 120
     @State private var bottomCardPage: Int = 0
     @State private var prevSpeed: Int = 0
@@ -90,6 +92,41 @@ struct TeslaDrivingPaneView: View {
                     Spacer()
                 }
 
+                VStack(spacing: 6) {
+                    GeometryReader { g in
+                        let frac = min(1.0, max(0.0, Double(obd.rpm) / 6500.0))
+                        let barColor: Color = driveMode == "SPORT" ? LiquidGlass.crimson : (driveMode == "ECO" ? LiquidGlass.emerald : LiquidGlass.iceBlue)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.08))
+                            Capsule()
+                                .fill(LinearGradient(colors: [barColor, frac > 0.78 ? LiquidGlass.crimson : barColor.opacity(0.7)], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(8, g.size.width * frac))
+                                .animation(.easeOut(duration: 0.14), value: obd.rpm)
+                        }
+                    }.frame(height: 5)
+
+                    HStack(spacing: 6) {
+                        ForEach(["ECO", "COMFORT", "SPORT"], id: \.self) { mode in
+                            let active = driveMode == mode
+                            let tint: Color = mode == "SPORT" ? LiquidGlass.crimson : (mode == "ECO" ? LiquidGlass.emerald : LiquidGlass.iceBlue)
+                            Button { withAnimation(.easeInOut(duration: 0.2)) { driveMode = mode } } label: {
+                                Text(mode)
+                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                    .foregroundColor(active ? .black : LiquidGlass.textMuted)
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                                    .background(active ? tint : Color.white.opacity(0.06))
+                                    .clipShape(Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                        Spacer()
+                        if location.altitudeMeters != 0 {
+                            Text("\(location.altitudeMeters)m")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .foregroundColor(LiquidGlass.textMuted)
+                        }
+                    }
+                }
+
                 // Compact Fuel, Coolant & OBD Status Bar
                 HStack(spacing: 10) {
                     miniMetricPill(
@@ -115,7 +152,7 @@ struct TeslaDrivingPaneView: View {
 
             // MARK: - Center Animated Tesla-Style Road & Geely Monjaro Visualization
             ZStack {
-                TeslaRoadCanvas(speedKmh: liveSpeed, isBraking: isBraking, lateralG: cockpit.lateralG, doorsOpen: doorsOpen && liveSpeed == 0, isSleeping: carSleeping)
+                TeslaRoadCanvas(speedKmh: liveSpeed, isBraking: isBraking, lateralG: cockpit.lateralG, doorsOpen: doorsOpen && liveSpeed == 0, isSleeping: carSleeping, paintName: paintName, driveMode: driveMode)
                     .onTapGesture {
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
                             if liveSpeed == 0 { doorsOpen.toggle() }
@@ -324,214 +361,123 @@ struct TeslaDrivingPaneView: View {
     }
 }
 
-/// Animated 3D-Perspective Road & Sculpted Geely Monjaro 2026 (KX11) Top-Down SUV with Tesla Animations
+/// Animated 3D-Perspective Road + Photorealistic 3D Geely Monjaro 2026 Studio Render
 struct TeslaRoadCanvas: View {
     let speedKmh: Int
     let isBraking: Bool
     let lateralG: Double
     let doorsOpen: Bool
     let isSleeping: Bool
+    let paintName: String
+    let driveMode: String
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
             let isMoving = speedKmh > 0 && !isSleeping
-            let velocity = isMoving ? Double(speedKmh) / 30.0 : 0.0
+            let velocity = isMoving ? Double(speedKmh) / 28.0 : 0.0
             let phase = (t * velocity).truncatingRemainder(dividingBy: 1.0)
             let breathe = 0.5 + 0.5 * sin(t * 2.2)
+            let modeTint: Color = driveMode == "SPORT" ? LiquidGlass.crimson : (driveMode == "ECO" ? LiquidGlass.emerald : LiquidGlass.iceBlue)
+            let leanShift: CGFloat = isMoving ? max(-18.0, min(18.0, lateralG * 22.0)) : 0
+            let leanAngle: Double = isMoving ? max(-5.0, min(5.0, lateralG * 6.5)) : 0
 
-            Canvas { ctx, size in
-                let w = size.width
-                let h = size.height
-                let cx = w / 2.0
-                let horizonY = h * 0.12
-                let bottomY = h * 0.92
-                let topHalfW = w * 0.14
-                let botHalfW = w * 0.46
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
 
-                // 1) Perspective Road & Animated Lanes
-                var roadPath = Path()
-                roadPath.move(to: CGPoint(x: cx - topHalfW, y: horizonY))
-                roadPath.addLine(to: CGPoint(x: cx + topHalfW, y: horizonY))
-                roadPath.addLine(to: CGPoint(x: cx + botHalfW, y: bottomY))
-                roadPath.addLine(to: CGPoint(x: cx - botHalfW, y: bottomY))
-                roadPath.closeSubpath()
-                ctx.fill(roadPath, with: .linearGradient(
-                    Gradient(colors: [LiquidGlass.iceBlue.opacity(isSleeping ? 0.01 : 0.03), LiquidGlass.iceBlue.opacity(isMoving ? 0.10 : 0.04), Color.clear]),
-                    startPoint: CGPoint(x: cx, y: horizonY), endPoint: CGPoint(x: cx, y: bottomY)
-                ))
+                ZStack {
+                    Canvas { ctx, size in
+                        let cx = size.width / 2.0
+                        let horizonY = size.height * 0.08
+                        let bottomY = size.height * 0.94
+                        let topHalfW = size.width * 0.15
+                        let botHalfW = size.width * 0.48
 
-                let laneColor = isSleeping ? Color.white.opacity(0.08) : (isMoving ? LiquidGlass.iceBlue.opacity(0.65) : Color.white.opacity(0.22))
-                var lEdge = Path(); lEdge.move(to: CGPoint(x: cx - topHalfW, y: horizonY)); lEdge.addLine(to: CGPoint(x: cx - botHalfW, y: bottomY))
-                var rEdge = Path(); rEdge.move(to: CGPoint(x: cx + topHalfW, y: horizonY)); rEdge.addLine(to: CGPoint(x: cx + botHalfW, y: bottomY))
-                ctx.stroke(lEdge, with: .color(laneColor), lineWidth: 2)
-                ctx.stroke(rEdge, with: .color(laneColor), lineWidth: 2)
-
-                if isMoving {
-                    for i in 0..<6 {
-                        let p0 = (Double(i) + phase) / 6.0
-                        let p1 = min(1.0, p0 + 0.08)
-                        let y0 = horizonY + (bottomY - horizonY) * (p0 * p0)
-                        let y1 = horizonY + (bottomY - horizonY) * (p1 * p1)
-                        var dash = Path(); dash.move(to: CGPoint(x: cx, y: y0)); dash.addLine(to: CGPoint(x: cx, y: y1))
-                        ctx.stroke(dash, with: .color(Color.white.opacity(0.25 * p0)), lineWidth: 1.5 + 2.2 * p0)
-                    }
-                }
-
-                // 2) Exact Geely Monjaro 2026 Proportions (4770 x 1895 -> 2.48:1)
-                let scale: CGFloat = isMoving ? 0.96 : 1.05
-                let carW = min(w * 0.34, 114.0) * scale
-                let carH = carW * 2.38
-                let leanShift = isMoving ? max(-18.0, min(18.0, lateralG * 22.0)) : 0
-                let carCenter = CGPoint(x: cx + leanShift, y: h * (isMoving ? 0.50 : 0.48))
-                let carRect = CGRect(x: carCenter.x - carW / 2, y: carCenter.y - carH / 2, width: carW, height: carH)
-
-                // Ambient Welcome Halo when Parked
-                if !isMoving && !isSleeping {
-                    let haloRect = carRect.insetBy(dx: -18, dy: -16)
-                    ctx.fill(Path(ellipseIn: haloRect), with: .radialGradient(
-                        Gradient(colors: [LiquidGlass.iceBlue.opacity(0.16 + 0.08 * breathe), Color.clear]),
-                        center: carCenter, startRadius: carW * 0.3, endRadius: carH * 0.65
-                    ))
-                }
-
-                // Energy Matrix LED Headlight Beams
-                if !isSleeping {
-                    let beamAlpha = isMoving ? 0.30 : (0.14 + 0.05 * breathe)
-                    var beam = Path()
-                    beam.move(to: CGPoint(x: carRect.minX + 10, y: carRect.minY + 12))
-                    beam.addLine(to: CGPoint(x: carRect.minX - 34, y: horizonY + 8))
-                    beam.addLine(to: CGPoint(x: carRect.maxX + 34, y: horizonY + 8))
-                    beam.addLine(to: CGPoint(x: carRect.maxX - 10, y: carRect.minY + 12))
-                    beam.closeSubpath()
-                    ctx.fill(beam, with: .linearGradient(
-                        Gradient(colors: [LiquidGlass.iceSoft.opacity(beamAlpha), Color.clear]),
-                        startPoint: CGPoint(x: carCenter.x, y: carRect.minY), endPoint: CGPoint(x: carCenter.x, y: horizonY + 8)
-                    ))
-                }
-
-                // Ground Drop Shadow
-                ctx.fill(Path(roundedRect: carRect.insetBy(dx: -7, dy: -5).offsetBy(dx: 0, dy: 9), cornerRadius: carW * 0.34),
-                         with: .color(Color.black.opacity(0.72)))
-
-                // Animated Open Doors (Tesla Top-Down Swing Effect)
-                if doorsOpen {
-                    let doorLen = carH * 0.23
-                    let doorOut = carW * 0.36
-                    var leftDoor = Path()
-                    leftDoor.move(to: CGPoint(x: carRect.minX + 2, y: carRect.minY + carH * 0.30))
-                    leftDoor.addLine(to: CGPoint(x: carRect.minX - doorOut, y: carRect.minY + carH * 0.30 + doorLen * 0.85))
-                    leftDoor.addLine(to: CGPoint(x: carRect.minX - doorOut + 7, y: carRect.minY + carH * 0.30 + doorLen))
-                    leftDoor.addLine(to: CGPoint(x: carRect.minX + 6, y: carRect.minY + carH * 0.30 + 12))
-                    leftDoor.closeSubpath()
-                    ctx.fill(leftDoor, with: .color(Color(red: 0.62, green: 0.67, blue: 0.74)))
-                    ctx.stroke(leftDoor, with: .color(LiquidGlass.iceBlue.opacity(0.8)), lineWidth: 1.2)
-
-                    var rightDoor = Path()
-                    rightDoor.move(to: CGPoint(x: carRect.maxX - 2, y: carRect.minY + carH * 0.30))
-                    rightDoor.addLine(to: CGPoint(x: carRect.maxX + doorOut, y: carRect.minY + carH * 0.30 + doorLen * 0.85))
-                    rightDoor.addLine(to: CGPoint(x: carRect.maxX + doorOut - 7, y: carRect.minY + carH * 0.30 + doorLen))
-                    rightDoor.addLine(to: CGPoint(x: carRect.maxX - 6, y: carRect.minY + carH * 0.30 + 12))
-                    rightDoor.closeSubpath()
-                    ctx.fill(rightDoor, with: .color(Color(red: 0.62, green: 0.67, blue: 0.74)))
-                    ctx.stroke(rightDoor, with: .color(LiquidGlass.iceBlue.opacity(0.8)), lineWidth: 1.2)
-                }
-
-                // Power-Folding Wing Mirrors (Fold in when sleeping!)
-                let mirrorOut: CGFloat = isSleeping ? 4 : 13
-                let mirrorY = carRect.minY + carH * 0.31
-                let leftMirror = Path(roundedRect: CGRect(x: carRect.minX - mirrorOut + 2, y: mirrorY, width: mirrorOut, height: 8), cornerRadius: 3.5)
-                let rightMirror = Path(roundedRect: CGRect(x: carRect.maxX - 2, y: mirrorY, width: mirrorOut, height: 8), cornerRadius: 3.5)
-                ctx.fill(leftMirror, with: .color(Color(red: 0.68, green: 0.73, blue: 0.80)))
-                ctx.fill(rightMirror, with: .color(Color(red: 0.68, green: 0.73, blue: 0.80)))
-
-                // Sculpted Monjaro SUV Body Path (Tapered Hood + Flared Arches + Crisp Rear)
-                var body = Path()
-                let x0 = carRect.minX, x1 = carRect.maxX, y0 = carRect.minY, y1 = carRect.maxY
-                body.move(to: CGPoint(x: x0 + carW * 0.16, y: y0 + 2))
-                body.addQuadCurve(to: CGPoint(x: x1 - carW * 0.16, y: y0 + 2), control: CGPoint(x: carCenter.x, y: y0 - 4))
-                body.addQuadCurve(to: CGPoint(x: x1 - 1, y: y0 + carH * 0.14), control: CGPoint(x: x1 + 2, y: y0 + carH * 0.04))
-                // Right side flared haunches
-                body.addCurve(to: CGPoint(x: x1 - 1, y: y1 - carH * 0.12),
-                              control1: CGPoint(x: x1 + 4, y: y0 + carH * 0.38),
-                              control2: CGPoint(x: x1 + 4, y: y1 - carH * 0.32))
-                body.addQuadCurve(to: CGPoint(x: x1 - carW * 0.14, y: y1), control: CGPoint(x: x1, y: y1 - 2))
-                body.addQuadCurve(to: CGPoint(x: x0 + carW * 0.14, y: y1), control: CGPoint(x: carCenter.x, y: y1 + 3))
-                body.addQuadCurve(to: CGPoint(x: x0 + 1, y: y1 - carH * 0.12), control: CGPoint(x: x0, y: y1 - 2))
-                // Left side flared haunches
-                body.addCurve(to: CGPoint(x: x0 + 1, y: y0 + carH * 0.14),
-                              control1: CGPoint(x: x0 - 4, y: y1 - carH * 0.32),
-                              control2: CGPoint(x: x0 - 4, y: y0 + carH * 0.38))
-                body.addQuadCurve(to: CGPoint(x: x0 + carW * 0.16, y: y0 + 2), control: CGPoint(x: x0 - 2, y: y0 + carH * 0.04))
-                body.closeSubpath()
-
-                let bodyBrightness: Double = isSleeping ? 0.55 : 1.0
-                ctx.fill(body, with: .linearGradient(
-                    Gradient(colors: [
-                        Color(red: 0.84 * bodyBrightness, green: 0.87 * bodyBrightness, blue: 0.92 * bodyBrightness),
-                        Color(red: 0.56 * bodyBrightness, green: 0.61 * bodyBrightness, blue: 0.68 * bodyBrightness),
-                        Color(red: 0.34 * bodyBrightness, green: 0.38 * bodyBrightness, blue: 0.45 * bodyBrightness),
-                        Color(red: 0.60 * bodyBrightness, green: 0.65 * bodyBrightness, blue: 0.72 * bodyBrightness)
-                    ]),
-                    startPoint: CGPoint(x: x0, y: y0), endPoint: CGPoint(x: x1, y: y1)
-                ))
-                ctx.stroke(body, with: .color(Color.white.opacity(isSleeping ? 0.18 : 0.48)), lineWidth: 1.2)
-
-                // Sculpted Hood Power Domes (Monjaro Signature Lines)
-                var hoodL = Path()
-                hoodL.move(to: CGPoint(x: x0 + carW * 0.24, y: y0 + carH * 0.07))
-                hoodL.addLine(to: CGPoint(x: x0 + carW * 0.19, y: y0 + carH * 0.26))
-                var hoodR = Path()
-                hoodR.move(to: CGPoint(x: x1 - carW * 0.24, y: y0 + carH * 0.07))
-                hoodR.addLine(to: CGPoint(x: x1 - carW * 0.19, y: y0 + carH * 0.26))
-                ctx.stroke(hoodL, with: .color(Color.white.opacity(0.28)), lineWidth: 1.1)
-                ctx.stroke(hoodR, with: .color(Color.white.opacity(0.28)), lineWidth: 1.1)
-
-                // Swept Windshield + Full-Length Panoramic Glass Roof + Rear Glass
-                let cabinRect = CGRect(x: x0 + carW * 0.14, y: y0 + carH * 0.27, width: carW * 0.72, height: carH * 0.58)
-                let cabinPath = Path(roundedRect: cabinRect, cornerRadius: 15)
-                ctx.fill(cabinPath, with: .linearGradient(
-                    Gradient(colors: [Color(red: 0.09, green: 0.14, blue: 0.22), Color(red: 0.03, green: 0.05, blue: 0.09), Color(red: 0.06, green: 0.09, blue: 0.14)]),
-                    startPoint: CGPoint(x: cabinRect.minX, y: cabinRect.minY), endPoint: CGPoint(x: cabinRect.maxX, y: cabinRect.maxY)
-                ))
-                ctx.stroke(cabinPath, with: .color(Color.white.opacity(0.22)), lineWidth: 1)
-
-                // Silver Roof Rails (Monjaro SUV Signature)
-                var railL = Path()
-                railL.move(to: CGPoint(x: cabinRect.minX - 2, y: cabinRect.minY + 18))
-                railL.addLine(to: CGPoint(x: cabinRect.minX - 2, y: cabinRect.maxY - 12))
-                var railR = Path()
-                railR.move(to: CGPoint(x: cabinRect.maxX + 2, y: cabinRect.minY + 18))
-                railR.addLine(to: CGPoint(x: cabinRect.maxX + 2, y: cabinRect.maxY - 12))
-                ctx.stroke(railL, with: .color(Color.white.opacity(0.55)), lineWidth: 2)
-                ctx.stroke(railR, with: .color(Color.white.opacity(0.55)), lineWidth: 2)
-
-                // Shark-Fin Antenna
-                let fin = Path(roundedRect: CGRect(x: carCenter.x - 2.5, y: cabinRect.maxY - 22, width: 5, height: 12), cornerRadius: 2.5)
-                ctx.fill(fin, with: .color(Color(red: 0.78, green: 0.82, blue: 0.88)))
-
-                // Energy Matrix Triple-Bar Front DRLs
-                if !isSleeping {
-                    let drlL = CGRect(x: x0 + carW * 0.13, y: y0 + 4, width: carW * 0.25, height: 3.5)
-                    let drlR = CGRect(x: x1 - carW * 0.38, y: y0 + 4, width: carW * 0.25, height: 3.5)
-                    ctx.fill(Path(roundedRect: drlL, cornerRadius: 2), with: .color(.white))
-                    ctx.fill(Path(roundedRect: drlR, cornerRadius: 2), with: .color(.white))
-                }
-
-                // Aurora Matrix Full-Width Rear Taillight Bar + Brake Bloom
-                if !isSleeping {
-                    let tailRect = CGRect(x: x0 + carW * 0.08, y: y1 - 6.5, width: carW * 0.84, height: 4.5)
-                    if isBraking {
-                        let bloomRect = CGRect(x: x0 - 6, y: y1 - 10, width: carW + 12, height: 22)
-                        ctx.fill(Path(ellipseIn: bloomRect), with: .radialGradient(
-                            Gradient(colors: [LiquidGlass.crimson.opacity(0.75), Color.clear]),
-                            center: CGPoint(x: carCenter.x, y: y1), startRadius: 4, endRadius: carW * 0.65
+                        var roadPath = Path()
+                        roadPath.move(to: CGPoint(x: cx - topHalfW, y: horizonY))
+                        roadPath.addLine(to: CGPoint(x: cx + topHalfW, y: horizonY))
+                        roadPath.addLine(to: CGPoint(x: cx + botHalfW, y: bottomY))
+                        roadPath.addLine(to: CGPoint(x: cx - botHalfW, y: bottomY))
+                        roadPath.closeSubpath()
+                        ctx.fill(roadPath, with: .linearGradient(
+                            Gradient(colors: [modeTint.opacity(isSleeping ? 0.01 : 0.03), modeTint.opacity(isMoving ? 0.11 : 0.05), Color.clear]),
+                            startPoint: CGPoint(x: cx, y: horizonY), endPoint: CGPoint(x: cx, y: bottomY)
                         ))
+
+                        let laneColor = isSleeping ? Color.white.opacity(0.08) : (isMoving ? modeTint.opacity(0.70) : Color.white.opacity(0.20))
+                        var lEdge = Path(); lEdge.move(to: CGPoint(x: cx - topHalfW, y: horizonY)); lEdge.addLine(to: CGPoint(x: cx - botHalfW, y: bottomY))
+                        var rEdge = Path(); rEdge.move(to: CGPoint(x: cx + topHalfW, y: horizonY)); rEdge.addLine(to: CGPoint(x: cx + botHalfW, y: bottomY))
+                        ctx.stroke(lEdge, with: .color(laneColor), lineWidth: 2)
+                        ctx.stroke(rEdge, with: .color(laneColor), lineWidth: 2)
+
+                        if isMoving {
+                            for i in 0..<6 {
+                                let p0 = (Double(i) + phase) / 6.0
+                                let p1 = min(1.0, p0 + 0.08)
+                                let y0 = horizonY + (bottomY - horizonY) * (p0 * p0)
+                                let y1 = horizonY + (bottomY - horizonY) * (p1 * p1)
+                                var dash = Path(); dash.move(to: CGPoint(x: cx, y: y0)); dash.addLine(to: CGPoint(x: cx, y: y1))
+                                ctx.stroke(dash, with: .color(Color.white.opacity(0.24 * p0)), lineWidth: 1.5 + 2.2 * p0)
+                            }
+                        }
+
+                        if !isSleeping {
+                            let beamAlpha = isMoving ? 0.30 : (0.14 + 0.05 * breathe)
+                            var beam = Path()
+                            beam.move(to: CGPoint(x: cx + leanShift - 42, y: size.height * 0.24))
+                            beam.addLine(to: CGPoint(x: cx + leanShift - 96, y: horizonY))
+                            beam.addLine(to: CGPoint(x: cx + leanShift + 96, y: horizonY))
+                            beam.addLine(to: CGPoint(x: cx + leanShift + 42, y: size.height * 0.24))
+                            beam.closeSubpath()
+                            ctx.fill(beam, with: .linearGradient(
+                                Gradient(colors: [LiquidGlass.iceSoft.opacity(beamAlpha), Color.clear]),
+                                startPoint: CGPoint(x: cx + leanShift, y: size.height * 0.24),
+                                endPoint: CGPoint(x: cx + leanShift, y: horizonY)
+                            ))
+                        }
+
+                        if isBraking && !isSleeping {
+                            let bloom = CGRect(x: cx + leanShift - 68, y: size.height * 0.72, width: 136, height: 36)
+                            ctx.fill(Path(ellipseIn: bloom), with: .radialGradient(
+                                Gradient(colors: [LiquidGlass.crimson.opacity(0.80), Color.clear]),
+                                center: CGPoint(x: cx + leanShift, y: size.height * 0.78), startRadius: 6, endRadius: 70
+                            ))
+                        }
                     }
-                    ctx.fill(Path(roundedRect: tailRect, cornerRadius: 2.2),
-                             with: .color(isBraking ? LiquidGlass.crimson : LiquidGlass.crimson.opacity(0.55)))
+
+                    if !isMoving && !isSleeping {
+                        Ellipse()
+                            .fill(RadialGradient(colors: [modeTint.opacity(0.18 + 0.08 * breathe), Color.clear], center: .center, startRadius: 20, endRadius: 120))
+                            .frame(width: min(w * 0.72, 220), height: min(h * 0.68, 300))
+                    }
+
+                    Image("MonjaroCar")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxHeight: min(h * 0.76, 330))
+                        .colorMultiply(paintTintColor)
+                        .blendMode(.lighten)
+                        .opacity(isSleeping ? 0.45 : 1.0)
+                        .scaleEffect(isMoving ? 0.94 : (doorsOpen ? 1.06 : 1.0))
+                        .rotationEffect(.degrees(leanAngle))
+                        .offset(x: leanShift, y: isMoving ? 4 : -2)
+                        .animation(.spring(response: 0.45, dampingFraction: 0.8), value: isMoving)
+                        .animation(.spring(response: 0.4, dampingFraction: 0.75), value: doorsOpen)
                 }
+                .frame(width: w, height: h)
             }
+        }
+    }
+
+    private var paintTintColor: Color {
+        switch paintName {
+        case "white": return Color(red: 1.0, green: 1.0, blue: 1.0)
+        case "grey": return Color(red: 0.72, green: 0.75, blue: 0.80)
+        case "black": return Color(red: 0.48, green: 0.50, blue: 0.56)
+        case "emerald": return Color(red: 0.52, green: 0.86, blue: 0.76)
+        case "blue": return Color(red: 0.58, green: 0.76, blue: 1.0)
+        default: return Color.white
         }
     }
 }

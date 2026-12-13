@@ -27,6 +27,7 @@ struct TeslaControlCenterView: View {
     let onClose: () -> Void
 
     @State private var section: ControlSection = .obd
+    @AppStorage("monjaroPaint") private var paintName: String = "silver"
     @State private var brightness: Double = Double(UIScreen.main.brightness)
 
     var body: some View {
@@ -187,6 +188,31 @@ struct TeslaControlCenterView: View {
                     tripStatBox(title: "حرارة الجو", value: cockpit.tempC.map { "\($0)°C" } ?? "--")
                 }
 
+                if !cockpit.prayerTimings.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label("مواقيت الصلاة اليوم (الإمارات)", systemImage: "moon.stars.fill")
+                                .font(.system(size: 14, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                            Spacer()
+                            if !cockpit.nextPrayerSummary.isEmpty {
+                                Text("القادمة: \(cockpit.nextPrayerSummary)")
+                                    .font(.system(size: 12, weight: .bold)).foregroundColor(LiquidGlass.iceBlue)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            ForEach(cockpit.prayerTimings, id: \.name) { item in
+                                VStack(spacing: 4) {
+                                    Text(item.name).font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
+                                    Text(item.time).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundColor(LiquidGlass.textPrimary)
+                                }
+                                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                .background(Color.white.opacity(0.05)).clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
+                    }
+                    .glassCard(cornerRadius: 20, padding: 16)
+                }
+
                 // Smart Parking + Home & Work Setup
                 VStack(alignment: .leading, spacing: 12) {
                     Text("الركنة الذكية والوجهات السريعة")
@@ -266,6 +292,36 @@ struct TeslaControlCenterView: View {
                 }
                 .glassCard(cornerRadius: 20, padding: 18)
 
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("لون جيلي مونجارو 2026 في الشاشة")
+                        .font(.system(size: 15, weight: .semibold)).foregroundColor(LiquidGlass.textPrimary)
+                    HStack(spacing: 12) {
+                        let paints: [(id: String, name: String, color: Color)] = [
+                            ("silver", "فضي", Color(red: 0.78, green: 0.82, blue: 0.88)),
+                            ("white", "أبيض", Color(red: 0.95, green: 0.96, blue: 0.98)),
+                            ("grey", "رمادي", Color(red: 0.36, green: 0.39, blue: 0.44)),
+                            ("black", "أسود", Color(red: 0.14, green: 0.15, blue: 0.18)),
+                            ("emerald", "زمردي", Color(red: 0.12, green: 0.38, blue: 0.33)),
+                            ("blue", "أزرق", Color(red: 0.14, green: 0.28, blue: 0.48))
+                        ]
+                        ForEach(paints, id: \.id) { p in
+                            Button { paintName = p.id } label: {
+                                VStack(spacing: 5) {
+                                    ZStack {
+                                        Circle().fill(p.color).frame(width: 38, height: 38)
+                                            .overlay(Circle().strokeBorder(paintName == p.id ? LiquidGlass.iceBlue : Color.white.opacity(0.25), lineWidth: paintName == p.id ? 3 : 1))
+                                        if paintName == p.id {
+                                            Image(systemName: "checkmark").font(.system(size: 13, weight: .black)).foregroundColor(p.id == "white" ? .black : .white)
+                                        }
+                                    }
+                                    Text(p.name).font(.system(size: 11, weight: .medium)).foregroundColor(LiquidGlass.textMuted)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                .glassCard(cornerRadius: 20, padding: 18)
+
                 Toggle(isOn: $nightDimmer) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("تعتيم القيادة الليلية (Night Dimmer)")
@@ -294,7 +350,7 @@ struct TeslaControlCenterView: View {
                         Text("Geely Monjaro 2026 GCC")
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(LiquidGlass.textPrimary)
-                        Text("Monjaro Ultra OS v2.2 — Tesla V12 × Liquid Glass Edition")
+                        Text("Monjaro Ultra OS v2.5 — Tesla V12 × Liquid Glass Edition")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(LiquidGlass.iceBlue)
                     }

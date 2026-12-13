@@ -8,6 +8,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
     @Published var gpsSpeedKmh: Int = 0
     @Published var headingDegrees: Double = 0
     @Published var hasFix: Bool = false
+    @Published var altitudeMeters: Int = 0
 
     private let manager = CLLocationManager()
 
@@ -29,6 +30,7 @@ final class LocationManager: NSObject, ObservableObject, CLLocationManagerDelega
         Task { @MainActor in
             self.coordinate = loc.coordinate
             self.hasFix = true
+            self.altitudeMeters = Int(loc.altitude.rounded())
             if loc.speed >= 0 {
                 self.gpsSpeedKmh = Int((loc.speed * 3.6).rounded())
             }
