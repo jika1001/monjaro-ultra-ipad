@@ -4,6 +4,7 @@ import UIKit
 import WebKit
 
 enum MapEngineMode: String, CaseIterable, Identifiable {
+    case tactical = "Tactical 3D"
     case apple = "Apple Maps"
     case waze = "Waze"
     case twoGis = "2GIS"
@@ -23,7 +24,7 @@ struct TeslaMapCanvasView: View {
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var useSatellite: Bool = false
-    @State private var mapEngine: MapEngineMode = .apple
+    @State private var mapEngine: MapEngineMode = .tactical
     @State private var searchQuery: String = ""
     @State private var searchResults: [MKMapItem] = []
     @State private var selectedItem: MKMapItem? = nil
@@ -36,11 +37,21 @@ struct TeslaMapCanvasView: View {
 
     var body: some View {
         ZStack {
-            // Edge-to-Edge Live Map Engine (Apple Maps / Waze / 2GIS)
-            if mapEngine == .waze, let url = URL(string: "https://embed.waze.com/iframe?zoom=14&lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&ct=livemap") {
-                MainMapWebView(url: url, darkInvert: true).id(mapEngine).ignoresSafeArea()
+            // Edge-to-Edge Live Map Engine (Tactical 3D MapLibre / Apple Maps / Waze / 2GIS)
+            if mapEngine == .tactical {
+                TacticalMapLibreView(
+                    userCoordinate: location.coordinate,
+                    headingDegrees: location.headingDegrees,
+                    cameras: radar.showCamerasOnMap ? radar.cameras : [],
+                    focusedCamera: focusedCamera,
+                    useFiordStyle: useSatellite,
+                    onSelectCamera: { cam in selectedRadar = cam }
+                )
+                .ignoresSafeArea()
+            } else if mapEngine == .waze, let url = URL(string: "https://embed.waze.com/iframe?zoom=15&lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&pin=1") {
+                MainMapWebView(url: url, darkInvert: false).id(mapEngine).ignoresSafeArea()
             } else if mapEngine == .twoGis, let url = URL(string: "https://2gis.ae/geo/\(location.coordinate.longitude),\(location.coordinate.latitude)") {
-                MainMapWebView(url: url, darkInvert: true).id(mapEngine).ignoresSafeArea()
+                MainMapWebView(url: url, darkInvert: false).id(mapEngine).ignoresSafeArea()
             } else {
             Map(position: $cameraPosition) {
                 UserAnnotation()
