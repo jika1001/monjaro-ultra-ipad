@@ -137,17 +137,21 @@ struct TeslaTrafficRadarView: View {
                 }.padding(.horizontal, 16)
             }
 
-            if items.isEmpty {
-                VStack(spacing: 10) {
-                    Spacer()
-                    Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundColor(LiquidGlass.textMuted)
-                    Text(radar.isLoading ? "جاري فحص الكاميرات حول موقعك..." : "لا توجد كاميرات مطابقة لهذا الفلتر في محيطك")
-                        .font(.system(size: 14, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
-                    Spacer()
-                }
-            } else {
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 10) {
+            HStack(spacing: 14) {
+                RadarScopeHUDView(userCoord: location.coordinate, headingDegrees: location.headingDegrees, cameras: Array(items.prefix(35)))
+                    .frame(width: 270)
+                    .glassCard(cornerRadius: 20, padding: 14)
+                if items.isEmpty {
+                    VStack(spacing: 10) {
+                        Spacer()
+                        Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundColor(LiquidGlass.textMuted)
+                        Text(radar.isLoading ? "جاري فحص الكاميرات حول موقعك..." : "لا توجد كاميرات مطابقة — اضغط مسح الآن")
+                            .font(.system(size: 14, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
+                        Spacer()
+                    }.frame(maxWidth: .infinity)
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 10) {
                         ForEach(items.prefix(60), id: \.camera.id) { entry in
                             let cam = entry.camera
                             let relDir = radar.relativeDirectionLabel(from: location.coordinate, heading: location.headingDegrees, to: cam.coordinate)
@@ -190,9 +194,10 @@ struct TeslaTrafficRadarView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(entry.distance < 850 ? LiquidGlass.crimson.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1))
                             }.buttonStyle(.plain)
                         }
-                    }.padding(.horizontal, 16).padding(.bottom, 16)
+                        }.padding(.bottom, 12)
+                    }
                 }
-            }
+            }.padding(.horizontal, 16).padding(.bottom, 12)
         }
     }
 
@@ -211,7 +216,7 @@ struct TeslaTrafficRadarView: View {
                     .padding(.horizontal, 12).padding(.vertical, 6).background(LiquidGlass.iceBlue).clipShape(Capsule()).buttonStyle(.plain)
             }
             .padding(.horizontal, 16).padding(.vertical, 10).background(LiquidGlass.surface.opacity(0.85))
-            if let url = URL(string: "https://www.waze.com/live-map?ll=\(lat),\(lon)&navigate=no&zoom=14") {
+            if let url = URL(string: "https://embed.waze.com/iframe?zoom=15&lat=\(lat)&lon=\(lon)&pin=1") {
                 EmbeddedRadarWebView(url: url).id(webReloadToken)
             }
         }
@@ -251,12 +256,80 @@ struct TeslaTrafficRadarView: View {
     }
 }
 
+private struct RadarScopeHUDView: View {
+    let userCoord: CLLocationCoordinate2D
+    let headingDegrees: Double
+    let cameras: [(camera: TrafficCameraItem, distance: Double, cardinal: String)]
+    private let maxRangeMeters: Double = 4000.0
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("رادار 360° الحي").font(.system(size: 13, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                Spacer()
+                Text("نطاق 4 كم").font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
+            }
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                let angle = (timeline.date.timeIntervalSinceReferenceDate * 90.0).truncatingRemainder(dividingBy: 360.0)
+                Canvas { ctx, size in
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let r = min(size.width, size.height) / 2 - 8
+                    for frac in [0.33, 0.66, 1.0] {
+                        let rr = r * frac
+                        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(LiquidGlass.iceBlue.opacity(frac == 1.0 ? 0.35 : 0.16)), lineWidth: 1)
+                    }
+                    var hL = Path(); hL.move(to: CGPoint(x: center.x - r, y: center.y)); hL.addLine(to: CGPoint(x: center.x + r, y: center.y))
+                    var vL = Path(); vL.move(to: CGPoint(x: center.x, y: center.y - r)); vL.addLine(to: CGPoint(x: center.x, y: center.y + r))
+                    ctx.stroke(hL, with: .color(Color.white.opacity(0.10)), lineWidth: 1)
+                    ctx.stroke(vL, with: .color(Color.white.opacity(0.10)), lineWidth: 1)
+                    let radStart = (angle - 90) * .pi / 180
+                    let radTrail = (angle - 135) * .pi / 180
+                    var wedge = Path(); wedge.move(to: center)
+                    wedge.addArc(center: center, radius: r, startAngle: .radians(radTrail), endAngle: .radians(radStart), clockwise: false)
+                    wedge.closeSubpath()
+                    ctx.fill(wedge, with: .radialGradient(Gradient(colors: [LiquidGlass.iceBlue.opacity(0.32), LiquidGlass.iceBlue.opacity(0.05)]), center: center, startRadius: 4, endRadius: r))
+                    for entry in cameras where entry.distance <= maxRangeMeters {
+                        let b = bearingRad(from: userCoord, to: entry.camera.coordinate)
+                        let rel = b - (headingDegrees * .pi / 180.0) - (.pi / 2.0)
+                        let df = min(0.95, entry.distance / maxRangeMeters)
+                        let bx = center.x + CGFloat(cos(rel) * df) * r
+                        let by = center.y + CGFloat(sin(rel) * df) * r
+                        let c = entry.camera.type.tintColor
+                        ctx.fill(Path(ellipseIn: CGRect(x: bx - 8, y: by - 8, width: 16, height: 16)), with: .color(c.opacity(0.28)))
+                        ctx.fill(Path(ellipseIn: CGRect(x: bx - 4, y: by - 4, width: 8, height: 8)), with: .color(c))
+                    }
+                    ctx.fill(Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)), with: .color(LiquidGlass.emerald))
+                }.frame(height: 220)
+            }
+            if let nearest = cameras.first {
+                VStack(spacing: 3) {
+                    Text("أقرب نقطة مرصودة").font(.system(size: 11)).foregroundColor(LiquidGlass.textMuted)
+                    Text("\(nearest.camera.type.arabicTitle) • \(nearest.distance < 1000 ? "\(Int(nearest.distance)) م" : String(format: "%.1f كم", nearest.distance / 1000))")
+                        .font(.system(size: 13, weight: .bold)).foregroundColor(nearest.distance < 850 ? LiquidGlass.crimson : LiquidGlass.iceBlue).lineLimit(1)
+                }.padding(.vertical, 6).frame(maxWidth: .infinity).background(Color.white.opacity(0.05)).clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func bearingRad(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) -> Double {
+        let lat1 = from.latitude * .pi / 180, lon1 = from.longitude * .pi / 180
+        let lat2 = to.latitude * .pi / 180, lon2 = to.longitude * .pi / 180
+        let dLon = lon2 - lon1
+        return atan2(sin(dLon) * cos(lat2), cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon))
+    }
+}
+
 private struct EmbeddedRadarWebView: UIViewRepresentable {
     let url: URL
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
+        cfg.defaultWebpagePreferences.preferredContentMode = .desktop
+        let cleanJS = "(function(){var s=document.createElement('style');s.innerHTML='[class*=\"download\"],[class*=\"banner\"],[class*=\"promo\"],[class*=\"upsell\"],[class*=\"get-app\"],[class*=\"open-app\"],a[href*=\"waze.com/ul\"],.wz-livemap-promo{display:none!important;opacity:0!important;height:0!important;pointer-events:none!important;}';(document.head||document.documentElement).appendChild(s);function n(){document.querySelectorAll('a,button,div').forEach(function(e){var t=(e.innerText||'').trim();if(t==='Open the app'||t==='Download Waze'||t==='Continue to website'||t==='Get the app'){var p=e.closest('div[class]')||e;if(p&&p.offsetHeight<420)p.style.display='none';}});}n();new MutationObserver(n).observe(document.documentElement,{childList:true,subtree:true});})();"
+        cfg.userContentController.addUserScript(WKUserScript(source: cleanJS, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         wv.isOpaque = false
         wv.backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.06, alpha: 1.0)
         wv.load(URLRequest(url: url))

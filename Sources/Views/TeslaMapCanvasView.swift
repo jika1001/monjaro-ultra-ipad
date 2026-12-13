@@ -482,12 +482,28 @@ private struct MainMapWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
-        if darkInvert {
-            let css = "html { filter: invert(92%) hue-rotate(180deg) brightness(0.95) contrast(1.05) !important; background: #080b10 !important; } [class*=download], [class*=banner], [class*=promo] { display: none !important; }"
-            let js = "var s=document.createElement('style');s.innerHTML='\(css)';document.head.appendChild(s);"
-            cfg.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
-        }
+        cfg.defaultWebpagePreferences.preferredContentMode = .desktop
+        let cleanJS = """
+        (function(){
+          var s = document.createElement('style');
+          s.innerHTML = '[class*="download"],[class*="banner"],[class*="promo"],[class*="upsell"],[class*="get-app"],[class*="open-app"],a[href*="waze.com/ul"],.wz-livemap-promo,.wm-attribution-control{display:none!important;opacity:0!important;height:0!important;pointer-events:none!important;} html,body{background:#080b10!important;}';
+          (document.head || document.documentElement).appendChild(s);
+          function nuke(){
+            document.querySelectorAll('a,button,div').forEach(function(el){
+              var t = (el.innerText || '').trim();
+              if (t === 'Open the app' || t === 'Download Waze' || t === 'Continue to website' || t === 'Get the app') {
+                var p = el.closest('div[class]') || el;
+                if (p && p.offsetHeight < 420) p.style.display = 'none';
+              }
+            });
+          }
+          nuke();
+          new MutationObserver(nuke).observe(document.documentElement, {childList: true, subtree: true});
+        })();
+        """
+        cfg.userContentController.addUserScript(WKUserScript(source: cleanJS, injectionTime: .atDocumentEnd, forMainFrameOnly: false))
         let wv = WKWebView(frame: .zero, configuration: cfg)
+        wv.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         wv.isOpaque = false
         wv.backgroundColor = UIColor(red: 0.03, green: 0.04, blue: 0.06, alpha: 1.0)
         wv.load(URLRequest(url: url))

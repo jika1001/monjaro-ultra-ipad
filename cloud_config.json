@@ -1,11 +1,13 @@
 {
-  "version": "2.1.0",
-  "announcement": "تم تفعيل الرادار الحي (كاميرات السرعة والإشارات + Waze Live + 2GIS) والتحديث السحابي",
-  "alertRadiusMeters": 850,
+  "version": "2.6.0",
+  "announcement": "Monjaro v2.6 — شاشة رادار 360° حية + Waze وضع سطح المكتب بدون إعلانات + سيرفر رادارات أسرع",
+  "alertRadiusMeters": 900,
   "quickPlaces": [
     { "id": "fuel", "title": "محطة بنزين", "query": "Gas Station", "icon": "fuelpump.fill" },
     { "id": "coffee", "title": "كافيه", "query": "Coffee", "icon": "cup.and.saucer.fill" },
     { "id": "parking", "title": "موقف", "query": "Parking", "icon": "parkingsign.circle.fill" }
   ],
-  "customRadars": []
+  "customRadars": [
+    { "id": "salik_maktoum", "latitude": 25.25346, "longitude": 55.32243, "type": "toll", "speedLimit": null, "directionText": "جسر آل مكتوم", "label": "بوابة سالك جسر آل مكتوم", "source": "Cloud" }
+  ]
 }
