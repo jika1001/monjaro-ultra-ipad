@@ -423,33 +423,46 @@ struct TeslaRoadCanvas: View {
                         }
 
                         if !isSleeping {
-                            let beamAlpha = isMoving ? 0.30 : (0.14 + 0.05 * breathe)
+                            let beamAlpha = isMoving ? 0.28 : (0.14 + 0.04 * breathe)
+                            let headlightY = size.height * 0.31
                             var beam = Path()
-                            beam.move(to: CGPoint(x: cx + leanShift - 42, y: size.height * 0.24))
-                            beam.addLine(to: CGPoint(x: cx + leanShift - 96, y: horizonY))
-                            beam.addLine(to: CGPoint(x: cx + leanShift + 96, y: horizonY))
-                            beam.addLine(to: CGPoint(x: cx + leanShift + 42, y: size.height * 0.24))
+                            beam.move(to: CGPoint(x: cx + leanShift - 34, y: headlightY))
+                            beam.addLine(to: CGPoint(x: cx + leanShift - 92, y: horizonY))
+                            beam.addLine(to: CGPoint(x: cx + leanShift + 92, y: horizonY))
+                            beam.addLine(to: CGPoint(x: cx + leanShift + 34, y: headlightY))
                             beam.closeSubpath()
                             ctx.fill(beam, with: .linearGradient(
                                 Gradient(colors: [LiquidGlass.iceSoft.opacity(beamAlpha), Color.clear]),
-                                startPoint: CGPoint(x: cx + leanShift, y: size.height * 0.24),
+                                startPoint: CGPoint(x: cx + leanShift, y: headlightY),
                                 endPoint: CGPoint(x: cx + leanShift, y: horizonY)
                             ))
                         }
 
                         if isBraking && !isSleeping {
-                            let bloom = CGRect(x: cx + leanShift - 68, y: size.height * 0.72, width: 136, height: 36)
+                            let bloom = CGRect(x: cx + leanShift - 64, y: size.height * 0.71, width: 128, height: 32)
                             ctx.fill(Path(ellipseIn: bloom), with: .radialGradient(
-                                Gradient(colors: [LiquidGlass.crimson.opacity(0.80), Color.clear]),
-                                center: CGPoint(x: cx + leanShift, y: size.height * 0.78), startRadius: 6, endRadius: 70
+                                Gradient(colors: [LiquidGlass.crimson.opacity(0.75), Color.clear]),
+                                center: CGPoint(x: cx + leanShift, y: size.height * 0.76), startRadius: 6, endRadius: 64
                             ))
                         }
                     }
 
                     if !isMoving && !isSleeping {
                         Ellipse()
-                            .fill(RadialGradient(colors: [modeTint.opacity(0.18 + 0.08 * breathe), Color.clear], center: .center, startRadius: 20, endRadius: 120))
-                            .frame(width: min(w * 0.72, 220), height: min(h * 0.68, 300))
+                            .fill(
+                                RadialGradient(
+                                    stops: [
+                                        .init(color: .clear, location: 0.0),
+                                        .init(color: .clear, location: 0.48),
+                                        .init(color: modeTint.opacity(0.13 + 0.05 * breathe), location: 0.72),
+                                        .init(color: .clear, location: 1.0)
+                                    ],
+                                    center: .center,
+                                    startRadius: 10,
+                                    endRadius: 128
+                                )
+                            )
+                            .frame(width: min(w * 0.76, 232), height: min(h * 0.70, 310))
                     }
 
                     Image("MonjaroCar")

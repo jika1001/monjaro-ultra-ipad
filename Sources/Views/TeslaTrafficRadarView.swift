@@ -26,6 +26,7 @@ struct TeslaTrafficRadarView: View {
 
     @State private var selectedTab: RadarTab = .scanner
     @State private var selectedFilter: TrafficCameraType? = nil
+    @State private var aheadOnly: Bool = false
     @State private var webReloadToken = UUID()
 
     var body: some View {
@@ -33,11 +34,14 @@ struct TeslaTrafficRadarView: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 17, weight: .bold))
                         .foregroundColor(LiquidGlass.crimson)
-                    Text("رادار المونجارو الحي")
+                    Text("رادار المونجارو")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(LiquidGlass.textPrimary)
+                    Text("• \(radar.cameras.count) نقطة")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundColor(LiquidGlass.textMuted)
                 }
                 Spacer()
                 HStack(spacing: 6) {
@@ -49,7 +53,7 @@ struct TeslaTrafficRadarView: View {
                                 Text(tab.rawValue).font(.system(size: 12, weight: .bold))
                             }
                             .foregroundColor(active ? .black : LiquidGlass.textPrimary)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .padding(.horizontal, 12).padding(.vertical, 7)
                             .background(active ? LiquidGlass.iceBlue : Color.white.opacity(0.08))
                             .clipShape(Capsule())
                         }.buttonStyle(.plain)
@@ -57,16 +61,16 @@ struct TeslaTrafficRadarView: View {
                 }
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
                         .foregroundColor(LiquidGlass.textPrimary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 32, height: 32)
                         .background(Color.white.opacity(0.10)).clipShape(Circle())
                 }.buttonStyle(.plain)
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .padding(.horizontal, 18).padding(.vertical, 10)
             .background(LiquidGlass.surface.opacity(0.96))
 
-            Divider().background(Color.white.opacity(0.10))
+            Divider().background(Color.white.opacity(0.08))
 
             Group {
                 switch selectedTab {
@@ -84,121 +88,300 @@ struct TeslaTrafficRadarView: View {
     }
 
     private var liveScannerTab: some View {
-        let items = radar.sortedCameras(from: location.coordinate, filter: selectedFilter)
-        return VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(radar.lastStatus).font(.system(size: 13, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
-                    Text("النطاق: 15 كم رادارات • 4 كم مراقبة • سحابي v\(radar.cloudVersion)").font(.system(size: 11)).foregroundColor(LiquidGlass.textMuted)
-                }
-                Spacer()
-                Button { radar.voiceAlertsEnabled.toggle() } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: radar.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                        Text(radar.voiceAlertsEnabled ? "تنبيه صوتي" : "صامت")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(radar.voiceAlertsEnabled ? LiquidGlass.emerald : LiquidGlass.textMuted)
-                    .padding(.horizontal, 11).padding(.vertical, 8)
-                    .background(Color.white.opacity(0.08)).clipShape(Capsule())
-                }.buttonStyle(.plain)
+        let baseItems = radar.sortedCameras(from: location.coordinate, filter: selectedFilter)
+        let annotated = baseItems.map { entry in
+            (
+                camera: entry.camera,
+                distance: entry.distance,
+                cardinal: entry.cardinal,
+                relDir: radar.relativeDirectionLabel(from: location.coordinate, heading: location.headingDegrees, to: entry.camera.coordinate)
+            )
+        }
+        let aheadItems = annotated.filter { $0.relDir == "أمامك" }
+        let orderedItems: [(camera: TrafficCameraItem, distance: Double, cardinal: String, relDir: String)] = aheadOnly
+            ? aheadItems
+            : (aheadItems + annotated.filter { $0.relDir != "أمامك" })
+        let speedCount = radar.cameras.filter { $0.type == .speed || $0.type == .averageSpeed }.count
+        let tollCount = radar.cameras.filter { $0.type == .toll }.count
+        let heroEntry = aheadItems.first ?? annotated.first
 
-                Button { radar.addRoadMarkerHere(at: location.coordinate) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                        Text("نقطة تنبيه")
-                    }
-                    .font(.system(size: 12, weight: .bold)).foregroundColor(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color.blue.opacity(0.85)).clipShape(Capsule())
-                }.buttonStyle(.plain)
-
-                Button { radar.forceRefresh(around: location.coordinate) } label: {
-                    HStack(spacing: 5) {
-                        if radar.isLoading { ProgressView().scaleEffect(0.75) } else { Image(systemName: "arrow.clockwise") }
-                        Text("مسح الآن")
-                    }
-                    .font(.system(size: 12, weight: .bold)).foregroundColor(.black)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(LiquidGlass.iceBlue).clipShape(Capsule())
-                }.buttonStyle(.plain)
-            }
-            .padding(.horizontal, 16).padding(.top, 14)
-
+        return VStack(spacing: 10) {
+            // Single sleek filter strip
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    filterChip(title: "الكل (\(radar.cameras.count))", active: selectedFilter == nil, tint: LiquidGlass.iceBlue) { selectedFilter = nil }
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { aheadOnly.toggle() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "location.north.fill").font(.system(size: 11, weight: .bold))
+                            Text("أمامك فقط (\(aheadItems.count))").font(.system(size: 12, weight: .bold))
+                        }
+                        .foregroundColor(aheadOnly ? .black : LiquidGlass.emerald)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(aheadOnly ? LiquidGlass.emerald : LiquidGlass.emerald.opacity(0.14))
+                        .clipShape(Capsule())
+                    }.buttonStyle(.plain)
+
+                    filterChip(title: "الكل (\(radar.cameras.count))", active: selectedFilter == nil, tint: LiquidGlass.iceBlue) {
+                        selectedFilter = nil
+                    }
+
                     ForEach(TrafficCameraType.allCases) { t in
                         let cnt = radar.cameras.filter { $0.type == t }.count
-                        filterChip(title: "\(t.shortFilterTitle) (\(cnt))", active: selectedFilter == t, tint: t.tintColor) {
-                            selectedFilter = (selectedFilter == t) ? nil : t
+                        if cnt > 0 || selectedFilter == t {
+                            filterChip(title: "\(t.shortFilterTitle) (\(cnt))", active: selectedFilter == t, tint: t.tintColor) {
+                                selectedFilter = (selectedFilter == t) ? nil : t
+                            }
                         }
                     }
                 }.padding(.horizontal, 16)
             }
+            .padding(.top, 10)
 
             HStack(spacing: 14) {
-                RadarScopeHUDView(userCoord: location.coordinate, headingDegrees: location.headingDegrees, cameras: Array(items.prefix(35)))
-                    .frame(width: 270)
-                    .glassCard(cornerRadius: 20, padding: 14)
-                if items.isEmpty {
-                    VStack(spacing: 10) {
-                        Spacer()
-                        Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 36)).foregroundColor(LiquidGlass.textMuted)
-                        Text(radar.isLoading ? "جاري فحص الكاميرات حول موقعك..." : "لا توجد كاميرات مطابقة — اضغط مسح الآن")
-                            .font(.system(size: 14, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
-                        Spacer()
-                    }.frame(maxWidth: .infinity)
-                } else {
-                    ScrollView(showsIndicators: false) {
-                        LazyVStack(spacing: 10) {
-                        ForEach(items.prefix(60), id: \.camera.id) { entry in
-                            let cam = entry.camera
-                            let relDir = radar.relativeDirectionLabel(from: location.coordinate, heading: location.headingDegrees, to: cam.coordinate)
-                            Button { onFocusCamera(cam) } label: {
-                                HStack(spacing: 14) {
-                                    ZStack {
-                                        Circle().fill(cam.type.tintColor.opacity(0.18)).frame(width: 46, height: 46)
-                                        Image(systemName: cam.type.sfSymbol).font(.system(size: 20, weight: .bold)).foregroundColor(cam.type.tintColor)
+                // Left Radar Command Column (zero dead space)
+                VStack(spacing: 10) {
+                    RadarScopeHUDView(
+                        userCoord: location.coordinate,
+                        headingDegrees: location.headingDegrees,
+                        cameras: Array(baseItems.prefix(35))
+                    )
+
+                    if let hero = heroEntry {
+                        Button { onFocusCamera(hero.camera) } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(hero.relDir == "أمامك" ? "أقرب رادار أمامك" : "أقرب نقطة مرصودة")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(LiquidGlass.textMuted)
+                                    Text(hero.camera.type.arabicTitle)
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(LiquidGlass.textPrimary)
+                                        .lineLimit(1)
+                                    HStack(spacing: 6) {
+                                        Text(radar.formattedDistance(hero.distance))
+                                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundColor(hero.distance < 850 ? LiquidGlass.crimson : LiquidGlass.iceBlue)
+                                        Text("• \(hero.relDir)")
+                                            .font(.system(size: 11, weight: .bold))
+                                            .foregroundColor(hero.relDir == "أمامك" ? LiquidGlass.emerald : LiquidGlass.textMuted)
                                     }
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack(spacing: 8) {
-                                            Text(cam.type.arabicTitle).font(.system(size: 15, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
-                                            if cam.label != cam.type.arabicTitle {
-                                                Text("• \(cam.label)").font(.system(size: 12)).foregroundColor(LiquidGlass.textMuted).lineLimit(1)
-                                            }
-                                        }
-                                        HStack(spacing: 10) {
-                                            Label(relDir, systemImage: "location.north.fill").font(.system(size: 12, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
-                                            if let lens = cam.directionText {
-                                                Label("العدسة: \(lens)", systemImage: "arrow.up.right.circle").font(.system(size: 12)).foregroundColor(LiquidGlass.textMuted).lineLimit(1)
-                                            } else {
-                                                Text("الاتجاه: \(entry.cardinal)").font(.system(size: 12)).foregroundColor(LiquidGlass.textMuted)
-                                            }
-                                        }
-                                    }
-                                    Spacer()
-                                    if let limit = cam.speedLimit {
-                                        Text("\(limit)").font(.system(size: 14, weight: .black, design: .rounded)).foregroundColor(.black)
-                                            .frame(width: 38, height: 38).background(Color.white).clipShape(Circle())
-                                            .overlay(Circle().strokeBorder(LiquidGlass.crimson, lineWidth: 3.5))
-                                    }
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text(radar.formattedDistance(entry.distance)).font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
-                                            .foregroundColor(entry.distance < 850 ? LiquidGlass.crimson : LiquidGlass.textPrimary)
-                                        Text("عرض").font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
-                                    }.frame(minWidth: 68, alignment: .trailing)
                                 }
-                                .padding(12).background(Color.white.opacity(0.045))
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(entry.distance < 850 ? LiquidGlass.crimson.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1))
+                                Spacer(minLength: 4)
+                                if let limit = hero.camera.speedLimit {
+                                    Text("\(limit)")
+                                        .font(.system(size: 14, weight: .black, design: .rounded))
+                                        .foregroundColor(.black)
+                                        .frame(width: 36, height: 36)
+                                        .background(Color.white)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().strokeBorder(LiquidGlass.crimson, lineWidth: 3.5))
+                                } else {
+                                    Image(systemName: hero.camera.type.sfSymbol)
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(hero.camera.type.tintColor)
+                                        .frame(width: 36, height: 36)
+                                        .background(hero.camera.type.tintColor.opacity(0.16))
+                                        .clipShape(Circle())
+                                }
+                            }
+                            .padding(11)
+                            .background(hero.distance < 850 ? LiquidGlass.crimson.opacity(0.12) : Color.white.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(hero.distance < 850 ? LiquidGlass.crimson.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 1)
+                            )
+                        }.buttonStyle(.plain)
+                    }
+
+                    // Compact Live Counters
+                    HStack(spacing: 8) {
+                        radarStatTile(title: "رادار سرعة", value: "\(speedCount)", color: LiquidGlass.crimson)
+                        radarStatTile(title: "بوابة سالك", value: "\(tollCount)", color: Color.purple)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    // Bottom Action Controls inside the left card
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            Button { radar.forceRefresh(around: location.coordinate) } label: {
+                                HStack(spacing: 5) {
+                                    if radar.isLoading { ProgressView().scaleEffect(0.75) } else { Image(systemName: "arrow.clockwise") }
+                                    Text("مسح الآن")
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.black)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(LiquidGlass.iceBlue)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }.buttonStyle(.plain)
+
+                            Button { radar.addRoadMarkerHere(at: location.coordinate) } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                    Text("بلاغ")
+                                }
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 9)
+                                .background(Color.blue.opacity(0.85))
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }.buttonStyle(.plain)
                         }
-                        }.padding(.bottom, 12)
+
+                        Button { radar.voiceAlertsEnabled.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: radar.voiceAlertsEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                                Text(radar.voiceAlertsEnabled ? "التنبيه الصوتي مُفعّل" : "التنبيه الصوتي صامت")
+                                Spacer()
+                                Text("v\(radar.cloudVersion)")
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                    .foregroundColor(LiquidGlass.textMuted)
+                            }
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(radar.voiceAlertsEnabled ? LiquidGlass.emerald : LiquidGlass.textMuted)
+                            .padding(.horizontal, 11).padding(.vertical, 8)
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        }.buttonStyle(.plain)
                     }
                 }
-            }.padding(.horizontal, 16).padding(.bottom, 12)
+                .frame(width: 282)
+                .glassCard(cornerRadius: 20, padding: 14)
+
+                // Right Clean Minimalist Camera List
+                if orderedItems.isEmpty {
+                    VStack(spacing: 10) {
+                        Spacer()
+                        Image(systemName: aheadOnly ? "checkmark.shield.fill" : "dot.radiowaves.left.and.right")
+                            .font(.system(size: 36))
+                            .foregroundColor(aheadOnly ? LiquidGlass.emerald : LiquidGlass.textMuted)
+                        Text(
+                            aheadOnly
+                            ? "الطريق أمامك صافٍ — لا توجد كاميرات أمامك حالياً"
+                            : (radar.isLoading ? "جاري فحص الكاميرات حول موقعك..." : "لا توجد كاميرات مطابقة — اضغط مسح الآن")
+                        )
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(LiquidGlass.textMuted)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white.opacity(0.03))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 0) {
+                            let visible = Array(orderedItems.prefix(60))
+                            ForEach(Array(visible.enumerated()), id: \.element.camera.id) { idx, entry in
+                                let cam = entry.camera
+                                let isAhead = entry.relDir == "أمامك"
+                                let isUrgent = entry.distance < 850
+                                Button { onFocusCamera(cam) } label: {
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(cam.type.tintColor.opacity(isUrgent ? 0.24 : 0.14))
+                                                .frame(width: 38, height: 38)
+                                            Image(systemName: cam.type.sfSymbol)
+                                                .font(.system(size: 16, weight: .bold))
+                                                .foregroundColor(cam.type.tintColor)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack(spacing: 6) {
+                                                Text(cam.type.arabicTitle)
+                                                    .font(.system(size: 14, weight: .bold))
+                                                    .foregroundColor(LiquidGlass.textPrimary)
+                                                if cam.label != cam.type.arabicTitle {
+                                                    Text("• \(cam.label)")
+                                                        .font(.system(size: 12))
+                                                        .foregroundColor(LiquidGlass.textMuted)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            HStack(spacing: 8) {
+                                                Text(entry.relDir)
+                                                    .font(.system(size: 11, weight: .bold))
+                                                    .foregroundColor(isAhead ? LiquidGlass.emerald : LiquidGlass.textMuted)
+                                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                                    .background(isAhead ? LiquidGlass.emerald.opacity(0.15) : Color.white.opacity(0.06))
+                                                    .clipShape(Capsule())
+                                                Text(cam.directionText ?? entry.cardinal)
+                                                    .font(.system(size: 11))
+                                                    .foregroundColor(LiquidGlass.textMuted)
+                                                    .lineLimit(1)
+                                            }
+                                        }
+
+                                        Spacer()
+
+                                        if let limit = cam.speedLimit {
+                                            Text("\(limit)")
+                                                .font(.system(size: 13, weight: .black, design: .rounded))
+                                                .foregroundColor(.black)
+                                                .frame(width: 34, height: 34)
+                                                .background(Color.white)
+                                                .clipShape(Circle())
+                                                .overlay(Circle().strokeBorder(LiquidGlass.crimson, lineWidth: 3))
+                                        }
+
+                                        HStack(spacing: 6) {
+                                            Text(radar.formattedDistance(entry.distance))
+                                                .font(.system(size: 15, weight: .bold, design: .rounded))
+                                                .monospacedDigit()
+                                                .foregroundColor(isUrgent ? LiquidGlass.crimson : LiquidGlass.textPrimary)
+                                            Image(systemName: "chevron.left")
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundColor(LiquidGlass.textMuted.opacity(0.6))
+                                        }
+                                        .frame(minWidth: 74, alignment: .trailing)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 11)
+                                    .background(isUrgent ? LiquidGlass.crimson.opacity(0.09) : Color.clear)
+                                }.buttonStyle(.plain)
+
+                                if idx < visible.count - 1 {
+                                    Divider()
+                                        .background(Color.white.opacity(0.06))
+                                        .padding(.leading, 64)
+                                }
+                            }
+                        }
+                    }
+                    .background(Color.white.opacity(0.035))
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
         }
+    }
+
+    private func radarStatTile(title: String, value: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(LiquidGlass.textPrimary)
+            HStack(spacing: 4) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(LiquidGlass.textMuted)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Color.white.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var wazeLiveTab: some View {
@@ -263,52 +446,62 @@ private struct RadarScopeHUDView: View {
     private let maxRangeMeters: Double = 4000.0
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 6) {
             HStack {
                 Text("رادار 360° الحي").font(.system(size: 13, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
                 Spacer()
                 Text("نطاق 4 كم").font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
             }
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                let angle = (timeline.date.timeIntervalSinceReferenceDate * 90.0).truncatingRemainder(dividingBy: 360.0)
-                Canvas { ctx, size in
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let r = min(size.width, size.height) / 2 - 8
-                    for frac in [0.33, 0.66, 1.0] {
-                        let rr = r * frac
-                        ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(LiquidGlass.iceBlue.opacity(frac == 1.0 ? 0.35 : 0.16)), lineWidth: 1)
-                    }
-                    var hL = Path(); hL.move(to: CGPoint(x: center.x - r, y: center.y)); hL.addLine(to: CGPoint(x: center.x + r, y: center.y))
-                    var vL = Path(); vL.move(to: CGPoint(x: center.x, y: center.y - r)); vL.addLine(to: CGPoint(x: center.x, y: center.y + r))
-                    ctx.stroke(hL, with: .color(Color.white.opacity(0.10)), lineWidth: 1)
-                    ctx.stroke(vL, with: .color(Color.white.opacity(0.10)), lineWidth: 1)
-                    let radStart = (angle - 90) * .pi / 180
-                    let radTrail = (angle - 135) * .pi / 180
-                    var wedge = Path(); wedge.move(to: center)
-                    wedge.addArc(center: center, radius: r, startAngle: .radians(radTrail), endAngle: .radians(radStart), clockwise: false)
-                    wedge.closeSubpath()
-                    ctx.fill(wedge, with: .radialGradient(Gradient(colors: [LiquidGlass.iceBlue.opacity(0.32), LiquidGlass.iceBlue.opacity(0.05)]), center: center, startRadius: 4, endRadius: r))
-                    for entry in cameras where entry.distance <= maxRangeMeters {
-                        let b = bearingRad(from: userCoord, to: entry.camera.coordinate)
-                        let rel = b - (headingDegrees * .pi / 180.0) - (.pi / 2.0)
-                        let df = min(0.95, entry.distance / maxRangeMeters)
-                        let bx = center.x + CGFloat(cos(rel) * df) * r
-                        let by = center.y + CGFloat(sin(rel) * df) * r
-                        let c = entry.camera.type.tintColor
-                        ctx.fill(Path(ellipseIn: CGRect(x: bx - 8, y: by - 8, width: 16, height: 16)), with: .color(c.opacity(0.28)))
-                        ctx.fill(Path(ellipseIn: CGRect(x: bx - 4, y: by - 4, width: 8, height: 8)), with: .color(c))
-                    }
-                    ctx.fill(Path(ellipseIn: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10)), with: .color(LiquidGlass.emerald))
-                }.frame(height: 220)
+            ZStack {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    let angle = (timeline.date.timeIntervalSinceReferenceDate * 90.0).truncatingRemainder(dividingBy: 360.0)
+                    Canvas { ctx, size in
+                        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                        let r = min(size.width, size.height) / 2 - 14
+                        for frac in [0.33, 0.66, 1.0] {
+                            let rr = r * frac
+                            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(LiquidGlass.iceBlue.opacity(frac == 1.0 ? 0.35 : 0.15)), lineWidth: 1)
+                        }
+                        var hL = Path(); hL.move(to: CGPoint(x: center.x - r, y: center.y)); hL.addLine(to: CGPoint(x: center.x + r, y: center.y))
+                        var vL = Path(); vL.move(to: CGPoint(x: center.x, y: center.y - r)); vL.addLine(to: CGPoint(x: center.x, y: center.y + r))
+                        ctx.stroke(hL, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+                        ctx.stroke(vL, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
+                        let radStart = (angle - 90) * .pi / 180
+                        let radTrail = (angle - 135) * .pi / 180
+                        var wedge = Path(); wedge.move(to: center)
+                        wedge.addArc(center: center, radius: r, startAngle: .radians(radTrail), endAngle: .radians(radStart), clockwise: false)
+                        wedge.closeSubpath()
+                        ctx.fill(wedge, with: .radialGradient(Gradient(colors: [LiquidGlass.iceBlue.opacity(0.30), LiquidGlass.iceBlue.opacity(0.04)]), center: center, startRadius: 4, endRadius: r))
+                        for entry in cameras where entry.distance <= maxRangeMeters {
+                            let b = bearingRad(from: userCoord, to: entry.camera.coordinate)
+                            let rel = b - (headingDegrees * .pi / 180.0) - (.pi / 2.0)
+                            let df = min(0.95, entry.distance / maxRangeMeters)
+                            let bx = center.x + CGFloat(cos(rel) * df) * r
+                            let by = center.y + CGFloat(sin(rel) * df) * r
+                            let c = entry.camera.type.tintColor
+                            ctx.fill(Path(ellipseIn: CGRect(x: bx - 7, y: by - 7, width: 14, height: 14)), with: .color(c.opacity(0.25)))
+                            ctx.fill(Path(ellipseIn: CGRect(x: bx - 3.5, y: by - 3.5, width: 7, height: 7)), with: .color(c))
+                        }
+                        ctx.fill(Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 4.5, width: 9, height: 9)), with: .color(LiquidGlass.emerald))
+                    }.frame(height: 196)
+                }
+                VStack {
+                    Text("أمامك")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(LiquidGlass.emerald.opacity(0.85))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(LiquidGlass.canvas.opacity(0.85))
+                        .clipShape(Capsule())
+                    Spacer()
+                    Text("خلفك")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(LiquidGlass.textMuted.opacity(0.7))
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(LiquidGlass.canvas.opacity(0.85))
+                        .clipShape(Capsule())
+                }
+                .frame(height: 196)
             }
-            if let nearest = cameras.first {
-                VStack(spacing: 3) {
-                    Text("أقرب نقطة مرصودة").font(.system(size: 11)).foregroundColor(LiquidGlass.textMuted)
-                    Text("\(nearest.camera.type.arabicTitle) • \(nearest.distance < 1000 ? "\(Int(nearest.distance)) م" : String(format: "%.1f كم", nearest.distance / 1000))")
-                        .font(.system(size: 13, weight: .bold)).foregroundColor(nearest.distance < 850 ? LiquidGlass.crimson : LiquidGlass.iceBlue).lineLimit(1)
-                }.padding(.vertical, 6).frame(maxWidth: .infinity).background(Color.white.opacity(0.05)).clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            Spacer(minLength: 0)
         }
     }
 
