@@ -174,13 +174,17 @@ final class CockpitIntelligenceManager: ObservableObject {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let d = json["data"] as? [String: Any],
                   let timings = d["timings"] as? [String: String] else { return }
-            let ordered: [PrayerTimingItem] = [
+            let pairs: [(String, String)] = [
                 ("الفجر", timings["Fajr"] ?? ""),
                 ("الظهر", timings["Dhuhr"] ?? ""),
                 ("العصر", timings["Asr"] ?? ""),
                 ("المغرب", timings["Maghrib"] ?? ""),
                 ("العشاء", timings["Isha"] ?? "")
-            ].map { PrayerTimingItem(name: $0.0, time: String($0.1.prefix(5))) }
+            ]
+            var ordered: [PrayerTimingItem] = []
+            for pair in pairs {
+                ordered.append(PrayerTimingItem(name: pair.0, time: String(pair.1.prefix(5))))
+            }
             prayerTimings = ordered
             let df = DateFormatter(); df.dateFormat = "HH:mm"
             let nowStr = df.string(from: Date())
