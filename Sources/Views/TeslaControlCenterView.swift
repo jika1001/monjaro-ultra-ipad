@@ -356,7 +356,7 @@ struct TeslaControlCenterView: View {
                         Text("Geely Monjaro 2026 GCC")
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(LiquidGlass.textPrimary)
-                        Text("Monjaro Ultra OS v2.7 — MapLibre 3D Tactical × Liquid Glass")
+                        Text("Monjaro Ultra OS v2.8 — MapLibre 3D Tactical × Pro Radar")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(LiquidGlass.iceBlue)
                     }

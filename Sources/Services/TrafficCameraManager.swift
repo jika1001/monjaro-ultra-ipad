@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import AVFoundation
+import AudioToolbox
 import SwiftUI
 
 enum TrafficCameraType: String, CaseIterable, Codable, Identifiable {
@@ -147,15 +148,16 @@ final class TrafficCameraManager: ObservableObject {
         let query = """
         [out:json][timeout:18];
         (
-          node["highway"="speed_camera"](around:15000,\(coord.latitude),\(coord.longitude));
-          node["enforcement"~"maxspeed|traffic_signals|average_speed|red_light"](around:15000,\(coord.latitude),\(coord.longitude));
-          node["barrier"="toll_booth"](around:15000,\(coord.latitude),\(coord.longitude));
-          node["highway"="toll_gantry"](around:15000,\(coord.latitude),\(coord.longitude));
+          nwr["highway"="speed_camera"](around:25000,\(coord.latitude),\(coord.longitude));
+          nwr["enforcement"~"maxspeed|traffic_signals|average_speed|red_light"](around:25000,\(coord.latitude),\(coord.longitude));
+          relation["type"="enforcement"](around:25000,\(coord.latitude),\(coord.longitude));
+          nwr["barrier"="toll_booth"](around:25000,\(coord.latitude),\(coord.longitude));
+          nwr["highway"="toll_gantry"](around:25000,\(coord.latitude),\(coord.longitude));
         )->.radars;
         (
           node["man_made"="surveillance"]["surveillance:type"="camera"](around:4000,\(coord.latitude),\(coord.longitude));
         )->.cams;
-        .radars out body 180;
+        .radars out center 250;
         .cams out body 60;
         """
 
@@ -188,43 +190,55 @@ final class TrafficCameraManager: ObservableObject {
     }
 
     private func fetchWazeLiveAlerts(around coord: CLLocationCoordinate2D) async -> [TrafficCameraItem] {
-        let d = 0.14
-        let urlStr = "https://www.waze.com/live-map/api/georss?top=\(coord.latitude + d)&bottom=\(coord.latitude - d)&left=\(coord.longitude - d)&right=\(coord.longitude + d)&env=row&types=alerts"
-        guard let url = URL(string: urlStr) else { return [] }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
-        req.setValue("https://www.waze.com/live-map", forHTTPHeaderField: "Referer")
-        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let alerts = json["alerts"] as? [[String: Any]] else { return [] }
-            var out: [TrafficCameraItem] = []
-            for a in alerts {
-                guard let uuid = a["uuid"] as? String,
-                      let loc = a["location"] as? [String: Any],
-                      let lat = loc["y"] as? Double, let lon = loc["x"] as? Double,
-                      let rawType = a["type"] as? String else { continue }
-                let street = (a["street"] as? String) ?? (a["city"] as? String) ?? ""
-                let sub = (a["subtype"] as? String) ?? ""
-                let camType: TrafficCameraType
-                let title: String
-                switch rawType {
-                case "POLICE":
-                    camType = .hazard
-                    title = sub.contains("HIDING") ? "دورية شرطة مخفية (Waze)" : "دورية شرطة (Waze)"
-                case "ACCIDENT":
-                    camType = .redLight
-                    title = "حادث مروري (Waze)"
-                case "ROAD_CLOSED", "HAZARD":
-                    camType = .hazard
-                    title = street.isEmpty ? "تنبيه طريق (Waze)" : "تنبيه: \(street)"
-                default: continue
+        let d = 0.18
+        let top = coord.latitude + d, bot = coord.latitude - d, left = coord.longitude - d, right = coord.longitude + d
+        let urls = [
+            "https://www.waze.com/live-map/api/georss?top=\(top)&bottom=\(bot)&left=\(left)&right=\(right)&env=row&types=alerts",
+            "https://www.waze.com/row-rtserver/web/TGeoRSS?ma=200&mj=100&mu=0&left=\(left)&right=\(right)&bottom=\(bot)&top=\(top)&_=\(Int(Date().timeIntervalSince1970))"
+        ]
+        for urlStr in urls {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+            req.setValue("https://www.waze.com/live-map", forHTTPHeaderField: "Referer")
+            req.setValue("https://www.waze.com", forHTTPHeaderField: "Origin")
+            req.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+            req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let alerts = json["alerts"] as? [[String: Any]], !alerts.isEmpty else { continue }
+                var out: [TrafficCameraItem] = []
+                for a in alerts {
+                    guard let uuid = a["uuid"] as? String,
+                          let loc = a["location"] as? [String: Any],
+                          let lat = loc["y"] as? Double, let lon = loc["x"] as? Double,
+                          let rawType = a["type"] as? String else { continue }
+                    let street = (a["street"] as? String) ?? (a["city"] as? String) ?? ""
+                    let sub = (a["subtype"] as? String) ?? ""
+                    let camType: TrafficCameraType
+                    let title: String
+                    switch rawType {
+                    case "POLICE":
+                        camType = .hazard
+                        title = sub.contains("HIDING") ? "دورية شرطة مخفية (Waze)" : "دورية شرطة (Waze)"
+                    case "ACCIDENT":
+                        camType = .redLight
+                        title = "حادث مروري (Waze)"
+                    case "CAMERA", "SPEED_CAMERA":
+                        camType = .speed
+                        title = "كاميرا سرعة (Waze)"
+                    case "ROAD_CLOSED", "HAZARD":
+                        camType = .hazard
+                        title = street.isEmpty ? "تنبيه طريق (Waze)" : "تنبيه: \(street)"
+                    default: continue
+                    }
+                    out.append(TrafficCameraItem(id: "waze_\(uuid)", latitude: lat, longitude: lon, type: camType, speedLimit: nil, directionText: street.isEmpty ? "بلاغ Waze حي" : street, label: title, source: "Waze"))
                 }
-                out.append(TrafficCameraItem(id: "waze_\(uuid)", latitude: lat, longitude: lon, type: camType, speedLimit: nil, directionText: street.isEmpty ? "بلاغ Waze حي" : street, label: title, source: "Waze"))
-            }
-            return out
-        } catch { return [] }
+                if !out.isEmpty { return out }
+            } catch { continue }
+        }
+        return []
     }
 
     private func queryOverpass(endpoint: String, query: String) async -> [TrafficCameraItem]? {
@@ -249,8 +263,10 @@ final class TrafficCameraManager: ObservableObject {
         var results: [TrafficCameraItem] = []
         var seen = Set<String>()
         for el in elements {
-            guard let idNum = el["id"] as? Int64 ?? (el["id"] as? Int).map({ Int64($0) }),
-                  let lat = el["lat"] as? Double, let lon = el["lon"] as? Double else { continue }
+            guard let idNum = el["id"] as? Int64 ?? (el["id"] as? Int).map({ Int64($0) }) else { continue }
+            let center = el["center"] as? [String: Any]
+            guard let lat = (el["lat"] as? Double) ?? (center?["lat"] as? Double),
+                  let lon = (el["lon"] as? Double) ?? (center?["lon"] as? Double) else { continue }
             let key = "osm_\(idNum)"
             guard !seen.contains(key) else { continue }
             seen.insert(key)
@@ -387,6 +403,7 @@ final class TrafficCameraManager: ObservableObject {
                     let rounded = max(50, Int((dist / 50.0).rounded()) * 50)
                     var text = "انتبه، \(cam.type.arabicTitle) بعد \(rounded) متر"
                     if let limit = cam.speedLimit { text += "، السرعة \(limit)" }
+                    AudioServicesPlaySystemSound(1057)
                     let u = AVSpeechUtterance(string: text)
                     u.voice = AVSpeechSynthesisVoice(language: "ar-AE") ?? AVSpeechSynthesisVoice(language: "ar-SA")
                     u.rate = 0.52
