@@ -3,6 +3,12 @@ import CoreLocation
 import CoreMotion
 import SwiftUI
 
+struct PrayerTimingItem: Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let time: String
+}
+
 struct SavedPlace: Codable, Equatable {
     let latitude: Double
     let longitude: Double
@@ -22,7 +28,7 @@ final class CockpitIntelligenceManager: ObservableObject {
     @Published var weatherSymbol: String = "sun.max.fill"
     @Published var weatherDesc: String = ""
     @Published var windKmh: Int = 0
-    @Published var prayerTimings: [(name: String, time: String)] = []
+    @Published var prayerTimings: [PrayerTimingItem] = []
     @Published var nextPrayerSummary: String = ""
     private var fetchedPrayerToday: Bool = false
 
@@ -168,18 +174,18 @@ final class CockpitIntelligenceManager: ObservableObject {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let d = json["data"] as? [String: Any],
                   let timings = d["timings"] as? [String: String] else { return }
-            let ordered: [(String, String)] = [
+            let ordered: [PrayerTimingItem] = [
                 ("الفجر", timings["Fajr"] ?? ""),
                 ("الظهر", timings["Dhuhr"] ?? ""),
                 ("العصر", timings["Asr"] ?? ""),
                 ("المغرب", timings["Maghrib"] ?? ""),
                 ("العشاء", timings["Isha"] ?? "")
-            ].map { ($0.0, String($0.1.prefix(5))) }
+            ].map { PrayerTimingItem(name: $0.0, time: String($0.1.prefix(5))) }
             prayerTimings = ordered
             let df = DateFormatter(); df.dateFormat = "HH:mm"
             let nowStr = df.string(from: Date())
-            if let next = ordered.first(where: { $0.1 > nowStr }) ?? ordered.first {
-                nextPrayerSummary = "\(next.0) \(next.1)"
+            if let next = ordered.first(where: { $0.time > nowStr }) ?? ordered.first {
+                nextPrayerSummary = "\(next.name) \(next.time)"
             }
         } catch {}
     }

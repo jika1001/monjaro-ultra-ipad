@@ -1,6 +1,12 @@
 import SwiftUI
 
 /// Tesla V12 Car Controls Overlay (opened from the Car icon on the left of the bottom dock).
+private struct MonjaroPaintOption: Identifiable {
+    let id: String
+    let name: String
+    let color: Color
+}
+
 struct TeslaControlCenterView: View {
     enum ControlSection: String, CaseIterable, Identifiable {
         case obd = "بيانات السيارة (OBD-II)"
@@ -200,7 +206,7 @@ struct TeslaControlCenterView: View {
                             }
                         }
                         HStack(spacing: 8) {
-                            ForEach(cockpit.prayerTimings, id: \.name) { item in
+                            ForEach(cockpit.prayerTimings) { item in
                                 VStack(spacing: 4) {
                                     Text(item.name).font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.textMuted)
                                     Text(item.time).font(.system(size: 14, weight: .bold, design: .rounded)).foregroundColor(LiquidGlass.textPrimary)
@@ -296,15 +302,15 @@ struct TeslaControlCenterView: View {
                     Text("لون جيلي مونجارو 2026 في الشاشة")
                         .font(.system(size: 15, weight: .semibold)).foregroundColor(LiquidGlass.textPrimary)
                     HStack(spacing: 12) {
-                        let paints: [(id: String, name: String, color: Color)] = [
-                            ("silver", "فضي", Color(red: 0.78, green: 0.82, blue: 0.88)),
-                            ("white", "أبيض", Color(red: 0.95, green: 0.96, blue: 0.98)),
-                            ("grey", "رمادي", Color(red: 0.36, green: 0.39, blue: 0.44)),
-                            ("black", "أسود", Color(red: 0.14, green: 0.15, blue: 0.18)),
-                            ("emerald", "زمردي", Color(red: 0.12, green: 0.38, blue: 0.33)),
-                            ("blue", "أزرق", Color(red: 0.14, green: 0.28, blue: 0.48))
+                        let paints: [MonjaroPaintOption] = [
+                            MonjaroPaintOption(id: "silver", name: "فضي", color: Color(red: 0.78, green: 0.82, blue: 0.88)),
+                            MonjaroPaintOption(id: "white", name: "أبيض", color: Color(red: 0.95, green: 0.96, blue: 0.98)),
+                            MonjaroPaintOption(id: "grey", name: "رمادي", color: Color(red: 0.36, green: 0.39, blue: 0.44)),
+                            MonjaroPaintOption(id: "black", name: "أسود", color: Color(red: 0.14, green: 0.15, blue: 0.18)),
+                            MonjaroPaintOption(id: "emerald", name: "زمردي", color: Color(red: 0.12, green: 0.38, blue: 0.33)),
+                            MonjaroPaintOption(id: "blue", name: "أزرق", color: Color(red: 0.14, green: 0.28, blue: 0.48))
                         ]
-                        ForEach(paints, id: \.id) { p in
+                        ForEach(paints) { p in
                             Button { paintName = p.id } label: {
                                 VStack(spacing: 5) {
                                     ZStack {
