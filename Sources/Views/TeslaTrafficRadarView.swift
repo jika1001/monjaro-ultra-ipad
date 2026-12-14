@@ -514,7 +514,7 @@ private struct RadarScopeHUDView: View {
 
                         // Expanding dual sonar pulse waves
                         for p in [pulse1, pulse2] {
-                            let pr = r * p
+                            let pr = r * CGFloat(p)
                             let alpha = (1.0 - p) * 0.28
                             ctx.stroke(
                                 Path(ellipseIn: CGRect(x: center.x - pr, y: center.y - pr, width: pr * 2, height: pr * 2)),
@@ -524,7 +524,7 @@ private struct RadarScopeHUDView: View {
                         }
 
                         // Concentric distance rings (1km, 2km, 3km)
-                        for frac in [0.25, 0.50, 0.75] {
+                        for frac in [CGFloat(0.25), CGFloat(0.50), CGFloat(0.75)] {
                             let rr = r * frac
                             ctx.stroke(
                                 Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
@@ -558,7 +558,7 @@ private struct RadarScopeHUDView: View {
                             let bx = center.x + CGFloat(cos(rel) * df) * r
                             let by = center.y + CGFloat(sin(rel) * df) * r
                             let c = entry.camera.type.tintColor
-                            let haloR: CGFloat = entry.distance < 850 ? (9.0 + 3.0 * blipPulse) : 7.5
+                            let haloR: CGFloat = entry.distance < 850 ? CGFloat(9.0 + 3.0 * blipPulse) : 7.5
                             ctx.fill(Path(ellipseIn: CGRect(x: bx - haloR, y: by - haloR, width: haloR * 2, height: haloR * 2)), with: .color(c.opacity(0.28 * blipPulse)))
                             ctx.fill(Path(ellipseIn: CGRect(x: bx - 3.5, y: by - 3.5, width: 7, height: 7)), with: .color(c))
                         }
