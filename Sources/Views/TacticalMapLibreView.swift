@@ -9,6 +9,8 @@ struct TacticalMapLibreView: UIViewRepresentable {
     let headingDegrees: Double
     let cameras: [TrafficCameraItem]
     let focusedCamera: TrafficCameraItem?
+    let routeCoordinates: [CLLocationCoordinate2D]
+    let destinationCoordinate: CLLocationCoordinate2D?
     let useFiordStyle: Bool
     let recenterToken: Int
     let onSelectCamera: (TrafficCameraItem) -> Void
@@ -46,12 +48,17 @@ struct TacticalMapLibreView: UIViewRepresentable {
         context.coordinator.lastStyleIsFiord = useFiordStyle
         context.coordinator.lastRecenterToken = recenterToken
         context.coordinator.pendingCameras = cameras
+        context.coordinator.pendingRoute = routeCoordinates
+        context.coordinator.pendingDest = destinationCoordinate
         context.coordinator.syncAnnotations(on: mapView, cameras: cameras, force: true)
+        context.coordinator.syncRoute(on: mapView, coords: routeCoordinates, dest: destinationCoordinate, force: true)
         return mapView
     }
 
     func updateUIView(_ mapView: MLNMapView, context: Context) {
         context.coordinator.pendingCameras = cameras
+        context.coordinator.pendingRoute = routeCoordinates
+        context.coordinator.pendingDest = destinationCoordinate
 
         if context.coordinator.lastStyleIsFiord != useFiordStyle {
             context.coordinator.lastStyleIsFiord = useFiordStyle
@@ -60,6 +67,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
         }
 
         context.coordinator.syncAnnotations(on: mapView, cameras: cameras, force: false)
+        context.coordinator.syncRoute(on: mapView, coords: routeCoordinates, dest: destinationCoordinate, force: false)
 
         if context.coordinator.lastRecenterToken != recenterToken {
             context.coordinator.lastRecenterToken = recenterToken
@@ -91,7 +99,13 @@ struct TacticalMapLibreView: UIViewRepresentable {
         var lastRecenterToken: Int = 0
         var lastFocusedId: String? = nil
         var pendingCameras: [TrafficCameraItem] = []
+        var pendingRoute: [CLLocationCoordinate2D] = []
+        var pendingDest: CLLocationCoordinate2D? = nil
         private var lastCameraIds: [String] = []
+        private var lastRouteKey: String = ""
+        private var routePolyline: MLNPolyline? = nil
+        private var destAnnotation: MLNPointAnnotation? = nil
+        private var cameraAnnotations: [MLNPointAnnotation] = []
         private var cameraByTitle: [String: TrafficCameraItem] = [:]
 
         init(onSelectCamera: @escaping (TrafficCameraItem) -> Void) {
@@ -100,10 +114,36 @@ struct TacticalMapLibreView: UIViewRepresentable {
 
         func resetAnnotationsCache() {
             lastCameraIds = []
+            lastRouteKey = ""
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
             syncAnnotations(on: mapView, cameras: pendingCameras, force: true)
+            syncRoute(on: mapView, coords: pendingRoute, dest: pendingDest, force: true)
+        }
+
+        func syncRoute(on mapView: MLNMapView, coords: [CLLocationCoordinate2D], dest: CLLocationCoordinate2D?, force: Bool) {
+            let key = "\(coords.count)_\(dest?.latitude ?? 0)_\(dest?.longitude ?? 0)"
+            guard force || key != lastRouteKey else { return }
+            lastRouteKey = key
+
+            if let old = routePolyline { mapView.removeAnnotation(old); routePolyline = nil }
+            if let oldDest = destAnnotation { mapView.removeAnnotation(oldDest); destAnnotation = nil }
+
+            if coords.count >= 2 {
+                var mutableCoords = coords
+                let poly = MLNPolyline(coordinates: &mutableCoords, count: UInt(mutableCoords.count))
+                routePolyline = poly
+                mapView.addAnnotation(poly)
+                mapView.setVisibleCoordinates(&mutableCoords, count: UInt(mutableCoords.count), edgePadding: UIEdgeInsets(top: 120, left: 60, bottom: 110, right: 60), animated: true)
+            }
+            if let d = dest {
+                let ann = MLNPointAnnotation()
+                ann.coordinate = d
+                ann.title = "__MONJARO_DEST__"
+                destAnnotation = ann
+                mapView.addAnnotation(ann)
+            }
         }
 
         func syncAnnotations(on mapView: MLNMapView, cameras: [TrafficCameraItem], force: Bool) {
@@ -111,8 +151,9 @@ struct TacticalMapLibreView: UIViewRepresentable {
             guard force || ids != lastCameraIds else { return }
             lastCameraIds = ids
 
-            if let existing = mapView.annotations {
-                mapView.removeAnnotations(existing)
+            if !cameraAnnotations.isEmpty {
+                mapView.removeAnnotations(cameraAnnotations)
+                cameraAnnotations.removeAll()
             }
             cameraByTitle.removeAll()
 
@@ -126,13 +167,40 @@ struct TacticalMapLibreView: UIViewRepresentable {
                 cameraByTitle[ann.title ?? ""] = cam
                 newAnnotations.append(ann)
             }
+            cameraAnnotations = newAnnotations
             mapView.addAnnotations(newAnnotations)
         }
 
+        func mapView(_ mapView: MLNMapView, strokeColorForShapeAnnotation annotation: MLNShape) -> UIColor {
+            UIColor(LiquidGlass.iceBlue)
+        }
+
+        func mapView(_ mapView: MLNMapView, lineWidthForPolylineAnnotation annotation: MLNPolyline) -> CGFloat {
+            6.0
+        }
+
+        func mapView(_ mapView: MLNMapView, alphaForShapeAnnotation annotation: MLNShape) -> CGFloat {
+            0.92
+        }
+
         func mapView(_ mapView: MLNMapView, viewFor annotation: MLNAnnotation) -> MLNAnnotationView? {
-            guard annotation is MLNPointAnnotation,
-                  let rawTitle = annotation.title ?? nil,
-                  let cam = cameraByTitle[rawTitle] else { return nil }
+            guard annotation is MLNPointAnnotation, let rawTitle = annotation.title ?? nil else { return nil }
+
+            if rawTitle == "__MONJARO_DEST__" {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: "monjaro_dest")
+                    ?? MLNAnnotationView(reuseIdentifier: "monjaro_dest")
+                view.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+                view.subviews.forEach { $0.removeFromSuperview() }
+                let pin = UIView(frame: CGRect(x: 4, y: 4, width: 24, height: 24))
+                pin.layer.cornerRadius = 12
+                pin.backgroundColor = UIColor(LiquidGlass.iceBlue)
+                pin.layer.borderColor = UIColor.white.cgColor
+                pin.layer.borderWidth = 3.0
+                view.addSubview(pin)
+                return view
+            }
+
+            guard let cam = cameraByTitle[rawTitle] else { return nil }
 
             let reuseId = "tactical_\(cam.type.rawValue)_\(cam.speedLimit ?? 0)"
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: reuseId)

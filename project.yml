@@ -24,8 +24,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.monjaroultra.ipad
         PRODUCT_NAME: Monjaro Ultra
-        MARKETING_VERSION: "2.9.0"
-        CURRENT_PROJECT_VERSION: "12"
+        MARKETING_VERSION: "3.0.0"
+        CURRENT_PROJECT_VERSION: "13"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "2"
         INFOPLIST_FILE: Sources/Info.plist

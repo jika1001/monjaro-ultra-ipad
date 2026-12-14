@@ -6,8 +6,6 @@ import WebKit
 enum MapEngineMode: String, CaseIterable, Identifiable {
     case tactical = "Tactical 3D"
     case apple = "Apple Maps"
-    case waze = "Waze"
-    case twoGis = "2GIS"
     var id: String { rawValue }
 }
 
@@ -38,22 +36,20 @@ struct TeslaMapCanvasView: View {
 
     var body: some View {
         ZStack {
-            // Edge-to-Edge Live Map Engine (Tactical 3D MapLibre / Apple Maps / Waze / 2GIS)
+            // Edge-to-Edge 100% Native 120Hz Map Engines (Tactical 3D MapLibre / Apple Maps)
             if mapEngine == .tactical {
                 TacticalMapLibreView(
                     userCoordinate: location.coordinate,
                     headingDegrees: location.headingDegrees,
                     cameras: radar.showCamerasOnMap ? radar.cameras : [],
                     focusedCamera: focusedCamera,
+                    routeCoordinates: activeRouteCoordinates,
+                    destinationCoordinate: selectedItem?.placemark.coordinate,
                     useFiordStyle: useSatellite,
                     recenterToken: recenterToken,
                     onSelectCamera: { cam in selectedRadar = cam }
                 )
                 .ignoresSafeArea()
-            } else if mapEngine == .waze, let url = URL(string: "https://embed.waze.com/iframe?zoom=15&lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&pin=1") {
-                MainMapWebView(url: url, darkInvert: !useSatellite).id("\(mapEngine.rawValue)_\(useSatellite)").ignoresSafeArea()
-            } else if mapEngine == .twoGis, let url = URL(string: "https://2gis.ae/geo/\(location.coordinate.longitude),\(location.coordinate.latitude)") {
-                MainMapWebView(url: url, darkInvert: !useSatellite).id("\(mapEngine.rawValue)_\(useSatellite)").ignoresSafeArea()
             } else {
             Map(position: $cameraPosition) {
                 UserAnnotation()
@@ -94,10 +90,9 @@ struct TeslaMapCanvasView: View {
             }
             }
 
-            // MARK: - Top Overlay: Floating Search Pill (Left) + Status Bar (Right)
+            // MARK: - Top Overlay: Floating Search Pill (Left) + Native Engine Switcher & Status Bar (Right)
             VStack {
                 HStack(alignment: .top, spacing: 12) {
-                    if mapEngine == .apple {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
                             Image(systemName: "magnifyingglass")
@@ -237,11 +232,10 @@ struct TeslaMapCanvasView: View {
                         }
                     }
                     .frame(maxWidth: 340)
-                    }
 
                     Spacer()
 
-                    // Map Engine Switcher Pill (Apple Maps | Waze | 2GIS)
+                    // Native 120Hz Engine Switcher + 1-Tap Native Waze/2GIS Launchers
                     HStack(spacing: 4) {
                         ForEach(MapEngineMode.allCases) { mode in
                             let active = mapEngine == mode
@@ -254,6 +248,34 @@ struct TeslaMapCanvasView: View {
                                     .clipShape(Capsule())
                             }.buttonStyle(.plain)
                         }
+                        Divider().frame(height: 14).background(Color.white.opacity(0.18)).padding(.horizontal, 2)
+                        Button {
+                            let lat = selectedItem?.placemark.coordinate.latitude ?? location.coordinate.latitude
+                            let lon = selectedItem?.placemark.coordinate.longitude ?? location.coordinate.longitude
+                            let nav = selectedItem != nil ? "&navigate=yes" : ""
+                            if let u = URL(string: "waze://?ll=\(lat),\(lon)\(nav)") { openURL(u) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("Waze")
+                                Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(LiquidGlass.iceBlue)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                        }.buttonStyle(.plain)
+                        Button {
+                            let lat = selectedItem?.placemark.coordinate.latitude ?? location.coordinate.latitude
+                            let lon = selectedItem?.placemark.coordinate.longitude ?? location.coordinate.longitude
+                            if let u = URL(string: "dgis://2gis.ru/geo/\(lon),\(lat)") { openURL(u) }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text("2GIS")
+                                Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
+                            }
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(LiquidGlass.emerald)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                        }.buttonStyle(.plain)
                     }
                     .padding(4)
                     .background(.ultraThinMaterial)
@@ -476,6 +498,13 @@ struct TeslaMapCanvasView: View {
                 }
             }
         }
+    }
+
+    private var activeRouteCoordinates: [CLLocationCoordinate2D] {
+        guard let poly = activeRoute?.polyline, poly.pointCount > 0 else { return [] }
+        var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: poly.pointCount)
+        poly.getCoordinates(&coords, range: NSRange(location: 0, length: poly.pointCount))
+        return coords
     }
 
     private func clearRouteAndSearch() {

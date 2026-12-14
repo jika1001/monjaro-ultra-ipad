@@ -30,70 +30,131 @@ struct CockpitRootView: View {
         ZStack {
             LiquidGlass.canvas.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                // MARK: - Main Tesla V12 Split Workspace (33% Driving Pane | 67% Map & Overlays)
-                GeometryReader { geo in
-                    let leftWidth = max(290, min(geo.size.width * splitRatio, geo.size.width * 0.48))
+            GeometryReader { outerGeo in
+                let isSplitCluster = outerGeo.size.width < 680
 
-                    HStack(spacing: 0) {
-                        TeslaDrivingPaneView(
-                            onOpenControls: { toggleOverlay(.controls) },
-                            onOpenCamera: { toggleOverlay(.camera) },
-                            onToggleNightDimmer: {
-                                withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
-                            },
-                            nightDimmer: nightDimmer
-                        )
-                        .frame(width: leftWidth)
+                VStack(spacing: 0) {
+                    if isSplitCluster {
+                        // MARK: - iPadOS Split View Cluster Mode (33% Left Cockpit next to Real Native Waze / 2GIS!)
+                        ZStack(alignment: .top) {
+                            TeslaDrivingPaneView(
+                                onOpenControls: { toggleOverlay(.controls) },
+                                onOpenCamera: { toggleOverlay(.camera) },
+                                onToggleNightDimmer: {
+                                    withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
+                                },
+                                nightDimmer: nightDimmer
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        // Tesla V12 Draggable Split Divider (Drag to resize, Double-Tap to reset 33%)
-                        ZStack {
-                            Rectangle()
-                                .fill(isDraggingSplit ? LiquidGlass.iceBlue.opacity(0.65) : Color.white.opacity(0.10))
-                                .frame(width: isDraggingSplit ? 2 : 1)
-                            Capsule()
-                                .fill(isDraggingSplit ? LiquidGlass.iceBlue : Color.white.opacity(0.32))
-                                .frame(width: 5, height: 54)
-                                .shadow(color: .black.opacity(0.5), radius: 4)
-                        }
-                        .frame(width: 18)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                                .onChanged { val in
-                                    isDraggingSplit = true
-                                    let ratio = val.location.x / max(geo.size.width, 1)
-                                    splitRatio = max(0.25, min(0.48, ratio))
+                            if let alertCam = radar.activeAlertCamera {
+                                HStack(spacing: 8) {
+                                    Image(systemName: alertCam.type.sfSymbol)
+                                        .font(.system(size: 16, weight: .bold))
+                                        .foregroundColor(alertCam.type.tintColor)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(alertCam.type.arabicTitle)
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(LiquidGlass.textPrimary)
+                                        Text("\(radar.activeAlertRelativeDir) • \(radar.formattedDistance(radar.activeAlertDistance))")
+                                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                            .foregroundColor(LiquidGlass.crimson)
+                                    }
+                                    Spacer()
+                                    if let limit = alertCam.speedLimit {
+                                        Text("\(limit)")
+                                            .font(.system(size: 12, weight: .black, design: .rounded))
+                                            .foregroundColor(.black)
+                                            .frame(width: 28, height: 28)
+                                            .background(Color.white)
+                                            .clipShape(Circle())
+                                            .overlay(Circle().strokeBorder(LiquidGlass.crimson, lineWidth: 2.5))
+                                    }
                                 }
-                                .onEnded { _ in isDraggingSplit = false }
-                        )
-                        .onTapGesture(count: 2) {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { splitRatio = 0.33 }
-                        }
-
-                        // Right 67%: Persistent Map + Animated Floating Overlays
-                        ZStack {
-                            TeslaMapCanvasView(focusedCamera: $focusedRadarCamera, onOpenRadar: { toggleOverlay(.radar) })
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(.ultraThinMaterial)
+                                .background(LiquidGlass.surface.opacity(0.92))
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(LiquidGlass.crimson.opacity(0.75), lineWidth: 1.5))
+                                .padding(.horizontal, 12).padding(.top, 8)
+                            }
 
                             if activeOverlay != .none {
-                                Color.black.opacity(0.35)
+                                Color.black.opacity(0.45)
                                     .onTapGesture {
-                                        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                                            activeOverlay = .none
-                                        }
+                                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { activeOverlay = .none }
                                     }
-
                                 overlayContent
-                                    .padding(18)
+                                    .padding(10)
                                     .transition(.move(edge: .bottom).combined(with: .opacity))
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        compactSplitDock
+                    } else {
+                        // MARK: - Full-Screen Tesla V12 Split Workspace (33% Driving Pane | 67% Map & Overlays)
+                        let leftWidth = max(290, min(outerGeo.size.width * splitRatio, outerGeo.size.width * 0.48))
+
+                        HStack(spacing: 0) {
+                            TeslaDrivingPaneView(
+                                onOpenControls: { toggleOverlay(.controls) },
+                                onOpenCamera: { toggleOverlay(.camera) },
+                                onToggleNightDimmer: {
+                                    withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
+                                },
+                                nightDimmer: nightDimmer
+                            )
+                            .frame(width: leftWidth)
+
+                            // Tesla V12 Draggable Split Divider (Drag to resize, Double-Tap to reset 33%)
+                            ZStack {
+                                Rectangle()
+                                    .fill(isDraggingSplit ? LiquidGlass.iceBlue.opacity(0.65) : Color.white.opacity(0.10))
+                                    .frame(width: isDraggingSplit ? 2 : 1)
+                                Capsule()
+                                    .fill(isDraggingSplit ? LiquidGlass.iceBlue : Color.white.opacity(0.32))
+                                    .frame(width: 5, height: 54)
+                                    .shadow(color: .black.opacity(0.5), radius: 4)
+                            }
+                            .frame(width: 18)
+                            .contentShape(Rectangle())
+                            .gesture(
+                                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                                    .onChanged { val in
+                                        isDraggingSplit = true
+                                        let ratio = val.location.x / max(outerGeo.size.width, 1)
+                                        splitRatio = max(0.25, min(0.48, ratio))
+                                    }
+                                    .onEnded { _ in isDraggingSplit = false }
+                            )
+                            .onTapGesture(count: 2) {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { splitRatio = 0.33 }
+                            }
+
+                            // Right 67%: Persistent Map + Animated Floating Overlays
+                            ZStack {
+                                TeslaMapCanvasView(focusedCamera: $focusedRadarCamera, onOpenRadar: { toggleOverlay(.radar) })
+
+                                if activeOverlay != .none {
+                                    Color.black.opacity(0.35)
+                                        .onTapGesture {
+                                            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                                                activeOverlay = .none
+                                            }
+                                        }
+
+                                    overlayContent
+                                        .padding(18)
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+
+                        // MARK: - Bottom Persistent Tesla V12 Dock
+                        teslaBottomDock
                     }
                 }
-
-                // MARK: - Bottom Persistent Tesla V12 Dock
-                teslaBottomDock
             }
 
             if nightDimmer {
@@ -285,6 +346,37 @@ struct CockpitRootView: View {
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1)
         }
+    }
+
+    private var compactSplitDock: some View {
+        HStack(spacing: 8) {
+            compactDockButton(icon: "car.fill", label: "السيارة", active: activeOverlay == .controls) { toggleOverlay(.controls) }
+            compactDockButton(icon: "dot.radiowaves.left.and.right", label: "الرادار", active: activeOverlay == .radar) { toggleOverlay(.radar) }
+            compactDockButton(icon: "video.fill", label: "كاميرا", active: activeOverlay == .camera) { toggleOverlay(.camera) }
+            compactDockButton(icon: nightDimmer ? "moon.fill" : "moon", label: "ليلي", active: nightDimmer) {
+                withAnimation(.easeInOut(duration: 0.25)) { nightDimmer.toggle() }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 60)
+        .background(Color(red: 0.025, green: 0.033, blue: 0.048))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1)
+        }
+    }
+
+    private func compactDockButton(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+                Text(label).font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundColor(active ? LiquidGlass.iceBlue : LiquidGlass.textMuted)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(active ? LiquidGlass.iceBlue.opacity(0.16) : Color.white.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }.buttonStyle(.plain)
     }
 
     private func dockIcon(icon: String, label: String, active: Bool, action: @escaping () -> Void) -> some View {
