@@ -2,73 +2,73 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
-    <key>CFBundleDisplayName</key>
-    <string>Monjaro v3.1</string>
-    <key>CFBundleExecutable</key>
-    <string>$(EXECUTABLE_NAME)</string>
-    <key>CFBundleIdentifier</key>
-    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>$(PRODUCT_NAME)</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>$(MARKETING_VERSION)</string>
-    <key>CFBundleVersion</key>
-    <string>$(CURRENT_PROJECT_VERSION)</string>
-    <key>CFBundleURLTypes</key>
-    <array>
-        <dict>
-            <key>CFBundleURLName</key>
-            <string>com.monjaroultra.ipad</string>
-            <key>CFBundleURLSchemes</key>
-            <array>
-                <string>monjaroultra</string>
-            </array>
-        </dict>
-    </array>
-    <key>LSApplicationQueriesSchemes</key>
-    <array>
-        <string>waze</string>
-        <string>dgis</string>
-        <string>radarbot</string>
-        <string>comgooglemaps</string>
-        <string>maps</string>
-        <string>youtube</string>
-        <string>spotify</string>
-        <string>music</string>
-        <string>podcasts</string>
-        <string>whatsapp</string>
-    </array>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Connects to your Geely Monjaro 2026 OBD-II Bluetooth BLE adapter for live speed, RPM, temperature, fuel, and diagnostics.</string>
-    <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Shows your live position, GPS speed, and navigation on the Monjaro Ultra cockpit map.</string>
-    <key>NSCameraUsageDescription</key>
-    <string>Displays external USB-C dashcam or rear camera video directly inside Monjaro Ultra.</string>
-    <key>NSAppleMusicUsageDescription</key>
-    <string>Displays and controls currently playing Apple Music tracks from the cockpit dashboard.</string>
-    <key>UIRequiresFullScreen</key>
-    <false/>
-    <key>UIStatusBarHidden</key>
-    <true/>
-    <key>UISupportedInterfaceOrientations~ipad</key>
-    <array>
-        <string>UIInterfaceOrientationPortrait</string>
-        <string>UIInterfaceOrientationPortraitUpsideDown</string>
-        <string>UIInterfaceOrientationLandscapeLeft</string>
-        <string>UIInterfaceOrientationLandscapeRight</string>
-    </array>
-    <key>UIUserInterfaceStyle</key>
-    <string>Dark</string>
-    <key>UILaunchScreen</key>
-    <dict>
-        <key>UIColorName</key>
-        <string></string>
-    </dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Monjaro v3.2</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.monjaroultra.ipad</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>monjaroultra</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>waze</string>
+		<string>dgis</string>
+		<string>radarbot</string>
+		<string>comgooglemaps</string>
+		<string>maps</string>
+		<string>youtube</string>
+		<string>spotify</string>
+		<string>music</string>
+		<string>podcasts</string>
+		<string>whatsapp</string>
+	</array>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Displays and controls currently playing Apple Music tracks from the cockpit dashboard.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Connects to your Geely Monjaro 2026 OBD-II Bluetooth BLE adapter for live speed, RPM, temperature, fuel, and diagnostics.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Displays external USB-C dashcam or rear camera video directly inside Monjaro Ultra.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shows your live position, GPS speed, and navigation on the Monjaro Ultra cockpit map.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string></string>
+	</dict>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+	<key>UIStatusBarHidden</key>
+	<true/>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
 </dict>
 </plist>

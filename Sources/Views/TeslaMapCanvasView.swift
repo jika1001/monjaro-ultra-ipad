@@ -4,8 +4,10 @@ import UIKit
 import WebKit
 
 enum MapEngineMode: String, CaseIterable, Identifiable {
-    case tactical = "Tactical 3D"
-    case apple = "Apple Maps"
+    case mapboxNight = "Mapbox"
+    case mapboxSat = "Satellite"
+    case tactical = "3D Vector"
+    case apple = "Apple"
     var id: String { rawValue }
 }
 
@@ -22,11 +24,12 @@ struct TeslaMapCanvasView: View {
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
     @State private var useSatellite: Bool = false
-    @State private var mapEngine: MapEngineMode = .tactical
+    @State private var mapEngine: MapEngineMode = .mapboxNight
     @State private var searchQuery: String = ""
     @State private var searchResults: [MKMapItem] = []
     @State private var selectedItem: MKMapItem? = nil
     @State private var activeRoute: MKRoute? = nil
+    @State private var mapboxRoute: MapboxRouteResult? = nil
     @State private var isSearching: Bool = false
     @State private var now = Date()
     @State private var selectedRadar: TrafficCameraItem? = nil
@@ -34,10 +37,19 @@ struct TeslaMapCanvasView: View {
 
     private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
+    private var currentNativeLayerStyle: NativeMapLayerStyle {
+        switch mapEngine {
+        case .mapboxNight: return useSatellite ? .mapboxDay : .mapboxNight
+        case .mapboxSat: return .mapboxSatellite
+        case .tactical: return useSatellite ? .openFreeMapLiberty : .openFreeMapDark
+        case .apple: return .mapboxNight
+        }
+    }
+
     var body: some View {
         ZStack {
-            // Edge-to-Edge 100% Native 120Hz Map Engines (Tactical 3D MapLibre / Apple Maps)
-            if mapEngine == .tactical {
+            // Edge-to-Edge 100% Native 120Hz Map Engines (Mapbox Night / Mapbox Satellite / 3D Vector / Apple Maps)
+            if mapEngine != .apple {
                 TacticalMapLibreView(
                     userCoordinate: location.coordinate,
                     headingDegrees: location.headingDegrees,
@@ -45,7 +57,7 @@ struct TeslaMapCanvasView: View {
                     focusedCamera: focusedCamera,
                     routeCoordinates: activeRouteCoordinates,
                     destinationCoordinate: selectedItem?.placemark.coordinate,
-                    useFiordStyle: useSatellite,
+                    mapStyle: currentNativeLayerStyle,
                     recenterToken: recenterToken,
                     onSelectCamera: { cam in selectedRadar = cam }
                 )
@@ -196,37 +208,63 @@ struct TeslaMapCanvasView: View {
                             )
                         }
 
-                        // Active Route ETA Banner
-                        if let route = activeRoute, let dest = selectedItem {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(dest.name ?? "الوجهة")
-                                        .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(LiquidGlass.textPrimary)
-                                        .lineLimit(1)
-                                    let mins = max(1, Int(route.expectedTravelTime / 60))
-                                    let km = route.distance / 1000.0
-                                    Text(String(format: "%d دقيقة  •  %.1f كم", mins, km))
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        .foregroundColor(LiquidGlass.emerald)
-                                }
-                                Spacer()
-                                Button {
-                                    let lat = dest.placemark.coordinate.latitude
-                                    let lon = dest.placemark.coordinate.longitude
-                                    if let url = URL(string: "waze://?ll=\(lat),\(lon)&navigate=yes") {
-                                        openURL(url)
+                        // Active Route ETA & Arabic Turn-by-Turn Banner (Mapbox Live Traffic + Apple Fallback)
+                        if let dest = selectedItem, (mapboxRoute != nil || activeRoute != nil) {
+                            let durSec = mapboxRoute?.durationSeconds ?? activeRoute?.expectedTravelTime ?? 0
+                            let distM = mapboxRoute?.distanceMeters ?? activeRoute?.distance ?? 0
+                            let mins = max(1, Int(durSec / 60))
+                            let km = distM / 1000.0
+                            VStack(alignment: .leading, spacing: 8) {
+                                if let mb = mapboxRoute {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: mb.maneuverSymbol)
+                                            .font(.system(size: 20, weight: .bold))
+                                            .foregroundColor(LiquidGlass.iceBlue)
+                                            .frame(width: 34, height: 34)
+                                            .background(LiquidGlass.iceBlue.opacity(0.18))
+                                            .clipShape(Circle())
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(mb.nextInstruction)
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundColor(LiquidGlass.textPrimary)
+                                                .lineLimit(2)
+                                            if mb.nextStepDistanceMeters > 0 {
+                                                Text("بعد \(radar.formattedDistance(mb.nextStepDistanceMeters))")
+                                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                                    .foregroundColor(LiquidGlass.iceBlue)
+                                            }
+                                        }
                                     }
-                                } label: {
-                                    Text("Waze")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(.black)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(LiquidGlass.iceBlue)
-                                        .clipShape(Capsule())
+                                    Divider().background(Color.white.opacity(0.10))
                                 }
-                                .buttonStyle(.plain)
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(dest.name ?? "الوجهة")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundColor(LiquidGlass.textPrimary)
+                                            .lineLimit(1)
+                                        Text(String(format: "%d دقيقة  •  %.1f كم", mins, km))
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .foregroundColor(LiquidGlass.emerald)
+                                    }
+                                    Spacer()
+                                    Button {
+                                        let lat = dest.placemark.coordinate.latitude
+                                        let lon = dest.placemark.coordinate.longitude
+                                        if let url = URL(string: "waze://?ll=\(lat),\(lon)&navigate=yes") {
+                                            openURL(url)
+                                        }
+                                    } label: {
+                                        Text("Waze")
+                                            .font(.system(size: 12, weight: .bold))
+                                            .foregroundColor(.black)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(LiquidGlass.iceBlue)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                             .glassCard(cornerRadius: 16, padding: 12)
                         }
@@ -475,9 +513,20 @@ struct TeslaMapCanvasView: View {
         selectedItem = item
         searchResults = []
         searchQuery = item.name ?? ""
+        mapboxRoute = nil
+        activeRoute = nil
+
+        let origin = location.coordinate
+        let destCoord = item.placemark.coordinate
+
+        Task {
+            if let mb = await MapboxConfig.fetchTrafficRoute(from: origin, to: destCoord) {
+                await MainActor.run { mapboxRoute = mb }
+            }
+        }
 
         let req = MKDirections.Request()
-        req.source = MKMapItem(placemark: MKPlacemark(coordinate: location.coordinate))
+        req.source = MKMapItem(placemark: MKPlacemark(coordinate: origin))
         req.destination = item
         req.transportType = .automobile
 
@@ -491,7 +540,7 @@ struct TeslaMapCanvasView: View {
                 } else {
                     withAnimation {
                         cameraPosition = .region(MKCoordinateRegion(
-                            center: item.placemark.coordinate,
+                            center: destCoord,
                             span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
                         ))
                     }
@@ -501,6 +550,9 @@ struct TeslaMapCanvasView: View {
     }
 
     private var activeRouteCoordinates: [CLLocationCoordinate2D] {
+        if let mb = mapboxRoute, mb.coordinates.count >= 2 {
+            return mb.coordinates
+        }
         guard let poly = activeRoute?.polyline, poly.pointCount > 0 else { return [] }
         var coords = [CLLocationCoordinate2D](repeating: kCLLocationCoordinate2DInvalid, count: poly.pointCount)
         poly.getCoordinates(&coords, range: NSRange(location: 0, length: poly.pointCount))
@@ -512,6 +564,7 @@ struct TeslaMapCanvasView: View {
         searchResults = []
         selectedItem = nil
         activeRoute = nil
+        mapboxRoute = nil
         withAnimation {
             cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
         }

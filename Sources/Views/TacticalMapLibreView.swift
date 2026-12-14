@@ -4,6 +4,122 @@ import CoreLocation
 
 /// Native 120Hz Metal 3D Tactical Command-Center Map powered by MapLibre Native iOS + OpenFreeMap Dark.
 /// Zero WebView, zero ads, zero API key — inspired by open-source tactical maps (WorldMonitor / OpenFreeMap).
+struct MapboxRouteResult {
+    let coordinates: [CLLocationCoordinate2D]
+    let distanceMeters: Double
+    let durationSeconds: Double
+    let nextInstruction: String
+    let nextStepDistanceMeters: Double
+    let maneuverSymbol: String
+}
+
+enum MapboxConfig {
+    static var publicToken: String {
+        (Bundle.main.object(forInfoDictionaryKey: "MapboxAccessToken") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    static func styleFileURL(styleId: String) -> URL? {
+        let token = publicToken
+        guard !token.isEmpty else { return nil }
+        let safeName = styleId.replacingOccurrences(of: "/", with: "_")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("monjaro_\(safeName).json")
+        let tileURL = "https://api.mapbox.com/styles/v1/mapbox/\(styleId)/tiles/512/{z}/{x}/{y}@2x?access_token=\(token)"
+        let json = """
+        {
+          "version": 8,
+          "name": "Monjaro \(styleId)",
+          "sources": {
+            "mapbox-raster": {
+              "type": "raster",
+              "tiles": ["\(tileURL)"],
+              "tileSize": 512,
+              "maxzoom": 20
+            }
+          },
+          "layers": [
+            {
+              "id": "background",
+              "type": "background",
+              "paint": { "background-color": "#080b10" }
+            },
+            {
+              "id": "mapbox-tiles",
+              "type": "raster",
+              "source": "mapbox-raster",
+              "minzoom": 0,
+              "maxzoom": 22
+            }
+          ]
+        }
+        """
+        do {
+            try json.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    static func fetchTrafficRoute(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D) async -> MapboxRouteResult? {
+        let token = publicToken
+        guard !token.isEmpty else { return nil }
+        let coordsStr = "\(from.longitude),\(from.latitude);\(to.longitude),\(to.latitude)"
+        let urlStr = "https://api.mapbox.com/directions/v5/mapbox/driving-traffic/\(coordsStr)?geometries=geojson&overview=full&steps=true&language=ar&access_token=\(token)"
+        guard let url = URL(string: urlStr) else { return nil }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        req.setValue("MonjaroUltra-iPad/3.2", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let routes = json["routes"] as? [[String: Any]],
+                  let first = routes.first,
+                  let geom = first["geometry"] as? [String: Any],
+                  let rawCoords = geom["coordinates"] as? [[Double]] else { return nil }
+            let coords = rawCoords.compactMap { pair -> CLLocationCoordinate2D? in
+                guard pair.count >= 2 else { return nil }
+                return CLLocationCoordinate2D(latitude: pair[1], longitude: pair[0])
+            }
+            guard coords.count >= 2 else { return nil }
+            let dist = (first["distance"] as? Double) ?? 0
+            let dur = (first["duration"] as? Double) ?? 0
+            var nextInst = "اتبع المسار المحدد"
+            var nextDist: Double = 0
+            var symbol = "arrow.up"
+            if let legs = first["legs"] as? [[String: Any]],
+               let firstLeg = legs.first,
+               let steps = firstLeg["steps"] as? [[String: Any]] {
+                let targetStep = steps.count > 1 ? steps[1] : steps.first
+                if let step = targetStep {
+                    nextDist = (step["distance"] as? Double) ?? 0
+                    if let maneuver = step["maneuver"] as? [String: Any] {
+                        if let inst = maneuver["instruction"] as? String, !inst.isEmpty { nextInst = inst }
+                        let modifier = (maneuver["modifier"] as? String ?? "").lowercased()
+                        let mType = (maneuver["type"] as? String ?? "").lowercased()
+                        if mType.contains("roundabout") || mType.contains("rotary") { symbol = "arrow.triangle.turn.up.right.circle.fill" }
+                        else if modifier.contains("left") { symbol = "arrow.turn.up.left" }
+                        else if modifier.contains("right") { symbol = "arrow.turn.up.right" }
+                        else if modifier.contains("uturn") { symbol = "arrow.uturn.down" }
+                        else { symbol = "arrow.up" }
+                    }
+                }
+            }
+            return MapboxRouteResult(coordinates: coords, distanceMeters: dist, durationSeconds: dur, nextInstruction: nextInst, nextStepDistanceMeters: nextDist, maneuverSymbol: symbol)
+        } catch {
+            return nil
+        }
+    }
+}
+
+enum NativeMapLayerStyle: String, Equatable {
+    case mapboxNight = "navigation-night-v1"
+    case mapboxDay = "navigation-day-v1"
+    case mapboxSatellite = "satellite-streets-v12"
+    case openFreeMapDark = "ofm-dark"
+    case openFreeMapLiberty = "ofm-liberty"
+}
+
 struct TacticalMapLibreView: UIViewRepresentable {
     let userCoordinate: CLLocationCoordinate2D
     let headingDegrees: Double
@@ -11,15 +127,23 @@ struct TacticalMapLibreView: UIViewRepresentable {
     let focusedCamera: TrafficCameraItem?
     let routeCoordinates: [CLLocationCoordinate2D]
     let destinationCoordinate: CLLocationCoordinate2D?
-    let useFiordStyle: Bool
+    let mapStyle: NativeMapLayerStyle
     let recenterToken: Int
     let onSelectCamera: (TrafficCameraItem) -> Void
 
     private var styleURL: URL {
-        let raw = useFiordStyle
-            ? "https://tiles.openfreemap.org/styles/liberty"
-            : "https://tiles.openfreemap.org/styles/dark"
-        return URL(string: raw)!
+        switch mapStyle {
+        case .mapboxNight:
+            return MapboxConfig.styleFileURL(styleId: "navigation-night-v1") ?? URL(string: "https://tiles.openfreemap.org/styles/dark")!
+        case .mapboxDay:
+            return MapboxConfig.styleFileURL(styleId: "navigation-day-v1") ?? URL(string: "https://tiles.openfreemap.org/styles/liberty")!
+        case .mapboxSatellite:
+            return MapboxConfig.styleFileURL(styleId: "satellite-streets-v12") ?? URL(string: "https://tiles.openfreemap.org/styles/dark")!
+        case .openFreeMapDark:
+            return URL(string: "https://tiles.openfreemap.org/styles/dark")!
+        case .openFreeMapLiberty:
+            return URL(string: "https://tiles.openfreemap.org/styles/liberty")!
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -45,7 +169,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
             heading: headingDegrees
         )
         mapView.setCamera(camera, animated: false)
-        context.coordinator.lastStyleIsFiord = useFiordStyle
+        context.coordinator.lastMapStyle = mapStyle
         context.coordinator.lastRecenterToken = recenterToken
         context.coordinator.pendingCameras = cameras
         context.coordinator.pendingRoute = routeCoordinates
@@ -61,7 +185,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
         context.coordinator.pendingDest = destinationCoordinate
 
         if context.coordinator.lastStyleIsFiord != useFiordStyle {
-            context.coordinator.lastStyleIsFiord = useFiordStyle
+            context.coordinator.lastMapStyle = mapStyle
             context.coordinator.resetAnnotationsCache()
             mapView.styleURL = styleURL
         }
@@ -95,7 +219,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
 
     final class Coordinator: NSObject, MLNMapViewDelegate {
         let onSelectCamera: (TrafficCameraItem) -> Void
-        var lastStyleIsFiord: Bool = false
+        var lastMapStyle: NativeMapLayerStyle = .mapboxNight
         var lastRecenterToken: Int = 0
         var lastFocusedId: String? = nil
         var pendingCameras: [TrafficCameraItem] = []
@@ -118,7 +242,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-            add3DBuildingsLayer(to: style)
+            if lastMapStyle == .openFreeMapDark || lastMapStyle == .openFreeMapLiberty { add3DBuildingsLayer(to: style) }
             syncAnnotations(on: mapView, cameras: pendingCameras, force: true)
             syncRoute(on: mapView, coords: pendingRoute, dest: pendingDest, force: true)
         }
@@ -129,7 +253,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
             let layer = MLNFillExtrusionStyleLayer(identifier: "monjaro-3d-buildings", source: source)
             layer.sourceLayerIdentifier = "building"
             layer.minimumZoomLevel = 13.5
-            layer.fillExtrusionColor = NSExpression(forConstantValue: lastStyleIsFiord ? UIColor(red: 0.75, green: 0.80, blue: 0.88, alpha: 1.0) : UIColor(red: 0.14, green: 0.21, blue: 0.30, alpha: 1.0))
+            layer.fillExtrusionColor = NSExpression(forConstantValue: lastMapStyle == .openFreeMapLiberty ? UIColor(red: 0.75, green: 0.80, blue: 0.88, alpha: 1.0) : UIColor(red: 0.14, green: 0.21, blue: 0.30, alpha: 1.0))
             layer.fillExtrusionOpacity = NSExpression(forConstantValue: 0.72)
             layer.fillExtrusionHeight = NSExpression(format: "CAST(render_height, 'NSNumber')")
             layer.fillExtrusionBase = NSExpression(format: "CAST(render_min_height, 'NSNumber')")
