@@ -184,7 +184,7 @@ struct TacticalMapLibreView: UIViewRepresentable {
         context.coordinator.pendingRoute = routeCoordinates
         context.coordinator.pendingDest = destinationCoordinate
 
-        if context.coordinator.lastStyleIsFiord != useFiordStyle {
+        if context.coordinator.lastMapStyle != mapStyle {
             context.coordinator.lastMapStyle = mapStyle
             context.coordinator.resetAnnotationsCache()
             mapView.styleURL = styleURL
