@@ -118,8 +118,22 @@ struct TacticalMapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            add3DBuildingsLayer(to: style)
             syncAnnotations(on: mapView, cameras: pendingCameras, force: true)
             syncRoute(on: mapView, coords: pendingRoute, dest: pendingDest, force: true)
+        }
+
+        private func add3DBuildingsLayer(to style: MLNStyle) {
+            guard style.layer(withIdentifier: "monjaro-3d-buildings") == nil,
+                  let source = style.sources.first(where: { $0 is MLNVectorTileSource }) else { return }
+            let layer = MLNFillExtrusionStyleLayer(identifier: "monjaro-3d-buildings", source: source)
+            layer.sourceLayerIdentifier = "building"
+            layer.minimumZoomLevel = 13.5
+            layer.fillExtrusionColor = NSExpression(forConstantValue: lastStyleIsFiord ? UIColor(red: 0.75, green: 0.80, blue: 0.88, alpha: 1.0) : UIColor(red: 0.14, green: 0.21, blue: 0.30, alpha: 1.0))
+            layer.fillExtrusionOpacity = NSExpression(forConstantValue: 0.72)
+            layer.fillExtrusionHeight = NSExpression(format: "CAST(render_height, 'NSNumber')")
+            layer.fillExtrusionBase = NSExpression(format: "CAST(render_min_height, 'NSNumber')")
+            style.addLayer(layer)
         }
 
         func syncRoute(on mapView: MLNMapView, coords: [CLLocationCoordinate2D], dest: CLLocationCoordinate2D?, force: Bool) {

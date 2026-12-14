@@ -362,6 +362,13 @@ final class TrafficCameraManager: ObservableObject {
         lastStatus = "تم تسجيل نقطة التنبيه على الخريطة"
     }
 
+    func removeUserMarker(id: String) {
+        userMarkers.removeAll { $0.id == id }
+        rebuildMergedCameras()
+        saveUserMarkers()
+        lastStatus = "تم حذف البلاغ"
+    }
+
     func sortedCameras(from coord: CLLocationCoordinate2D, filter: TrafficCameraType? = nil) -> [(camera: TrafficCameraItem, distance: Double, cardinal: String)] {
         let userLoc = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
         let filtered = filter == nil ? cameras : cameras.filter { $0.type == filter }

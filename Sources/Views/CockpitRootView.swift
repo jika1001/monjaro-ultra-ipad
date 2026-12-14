@@ -86,7 +86,7 @@ struct CockpitRootView: View {
                                     }
                                 overlayContent
                                     .padding(10)
-                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    .transition(.asymmetric(insertion: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity), removal: .scale(scale: 0.96, anchor: .bottom).combined(with: .opacity)))
                             }
                         }
 
@@ -145,7 +145,7 @@ struct CockpitRootView: View {
 
                                     overlayContent
                                         .padding(18)
-                                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                                        .transition(.asymmetric(insertion: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity), removal: .scale(scale: 0.96, anchor: .bottom).combined(with: .opacity)))
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -396,7 +396,7 @@ struct CockpitRootView: View {
     }
 
     private func toggleOverlay(_ target: TeslaOverlay) {
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) {
             activeOverlay = (activeOverlay == target) ? .none : target
         }
     }

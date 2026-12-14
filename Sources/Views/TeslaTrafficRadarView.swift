@@ -202,8 +202,6 @@ struct TeslaTrafficRadarView: View {
                         radarStatTile(title: "بوابة سالك", value: "\(tollCount)", color: Color.purple)
                     }
 
-                    Spacer(minLength: 0)
-
                     // Bottom Action Controls inside the left card
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
@@ -331,7 +329,21 @@ struct TeslaTrafficRadarView: View {
                                                 .overlay(Circle().strokeBorder(LiquidGlass.crimson, lineWidth: 3))
                                         }
 
-                                        HStack(spacing: 6) {
+                                        HStack(spacing: 8) {
+                                            if cam.source == "User" {
+                                                Button {
+                                                    withAnimation(.easeOut(duration: 0.2)) {
+                                                        radar.removeUserMarker(id: cam.id)
+                                                    }
+                                                } label: {
+                                                    Image(systemName: "trash.fill")
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundColor(LiquidGlass.crimson)
+                                                        .frame(width: 28, height: 28)
+                                                        .background(LiquidGlass.crimson.opacity(0.16))
+                                                        .clipShape(Circle())
+                                                }.buttonStyle(.plain)
+                                            }
                                             Text(radar.formattedDistance(entry.distance))
                                                 .font(.system(size: 15, weight: .bold, design: .rounded))
                                                 .monospacedDigit()
@@ -448,59 +460,134 @@ private struct RadarScopeHUDView: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("رادار 360° الحي").font(.system(size: 13, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                HStack(spacing: 6) {
+                    Circle().fill(LiquidGlass.emerald).frame(width: 7, height: 7)
+                    Text("رادار 360° الحي").font(.system(size: 13, weight: .bold)).foregroundColor(LiquidGlass.textPrimary)
+                }
                 Spacer()
-                Text("نطاق 4 كم").font(.system(size: 11, weight: .semibold)).foregroundColor(LiquidGlass.iceBlue)
+                Text("نطاق 4 كم").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundColor(LiquidGlass.iceBlue)
             }
-            ZStack {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                    let angle = (timeline.date.timeIntervalSinceReferenceDate * 90.0).truncatingRemainder(dividingBy: 360.0)
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let angle = (t * 72.0).truncatingRemainder(dividingBy: 360.0)
+                let pulse1 = (t * 0.42).truncatingRemainder(dividingBy: 1.0)
+                let pulse2 = (t * 0.42 + 0.5).truncatingRemainder(dividingBy: 1.0)
+                let blipPulse = 0.65 + 0.35 * sin(t * 4.5)
+
+                ZStack {
+                    // Deep Glass Radar Dish
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [LiquidGlass.iceBlue.opacity(0.11), Color(red: 0.02, green: 0.05, blue: 0.08).opacity(0.95)],
+                                center: .center,
+                                startRadius: 6,
+                                endRadius: 122
+                            )
+                        )
+                        .frame(width: 244, height: 244)
+                        .overlay(Circle().strokeBorder(LiquidGlass.iceBlue.opacity(0.32), lineWidth: 1.2))
+
+                    // Smooth 60Hz Conic Phosphor Sweep
+                    Circle()
+                        .fill(
+                            AngularGradient(
+                                gradient: Gradient(stops: [
+                                    .init(color: .clear, location: 0.0),
+                                    .init(color: .clear, location: 0.68),
+                                    .init(color: LiquidGlass.iceBlue.opacity(0.08), location: 0.80),
+                                    .init(color: LiquidGlass.iceBlue.opacity(0.32), location: 0.96),
+                                    .init(color: LiquidGlass.iceSoft.opacity(0.75), location: 1.0)
+                                ]),
+                                center: .center,
+                                startAngle: .degrees(angle - 360),
+                                endAngle: .degrees(angle)
+                            )
+                        )
+                        .frame(width: 242, height: 242)
+                        .clipShape(Circle())
+
+                    // Rings, Sonar Pulses, Compass Ticks & Live Camera Blips
                     Canvas { ctx, size in
                         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                        let r = min(size.width, size.height) / 2 - 14
-                        for frac in [0.33, 0.66, 1.0] {
-                            let rr = r * frac
-                            ctx.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)), with: .color(LiquidGlass.iceBlue.opacity(frac == 1.0 ? 0.35 : 0.15)), lineWidth: 1)
+                        let r = min(size.width, size.height) / 2 - 4
+
+                        // Expanding dual sonar pulse waves
+                        for p in [pulse1, pulse2] {
+                            let pr = r * p
+                            let alpha = (1.0 - p) * 0.28
+                            ctx.stroke(
+                                Path(ellipseIn: CGRect(x: center.x - pr, y: center.y - pr, width: pr * 2, height: pr * 2)),
+                                with: .color(LiquidGlass.iceBlue.opacity(alpha)),
+                                lineWidth: 1.4
+                            )
                         }
-                        var hL = Path(); hL.move(to: CGPoint(x: center.x - r, y: center.y)); hL.addLine(to: CGPoint(x: center.x + r, y: center.y))
-                        var vL = Path(); vL.move(to: CGPoint(x: center.x, y: center.y - r)); vL.addLine(to: CGPoint(x: center.x, y: center.y + r))
-                        ctx.stroke(hL, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
-                        ctx.stroke(vL, with: .color(Color.white.opacity(0.08)), lineWidth: 1)
-                        let radStart = (angle - 90) * .pi / 180
-                        let radTrail = (angle - 135) * .pi / 180
-                        var wedge = Path(); wedge.move(to: center)
-                        wedge.addArc(center: center, radius: r, startAngle: .radians(radTrail), endAngle: .radians(radStart), clockwise: false)
-                        wedge.closeSubpath()
-                        ctx.fill(wedge, with: .radialGradient(Gradient(colors: [LiquidGlass.iceBlue.opacity(0.30), LiquidGlass.iceBlue.opacity(0.04)]), center: center, startRadius: 4, endRadius: r))
+
+                        // Concentric distance rings (1km, 2km, 3km)
+                        for frac in [0.25, 0.50, 0.75] {
+                            let rr = r * frac
+                            ctx.stroke(
+                                Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
+                                with: .color(Color.white.opacity(0.10)),
+                                lineWidth: 0.8
+                            )
+                        }
+
+                        // 30-degree compass ticks
+                        for deg in stride(from: 0, to: 360, by: 30) {
+                            let rad = Double(deg) * .pi / 180.0
+                            let inner = (deg % 90 == 0) ? r - 8 : r - 4
+                            var tick = Path()
+                            tick.move(to: CGPoint(x: center.x + CGFloat(cos(rad)) * inner, y: center.y + CGFloat(sin(rad)) * inner))
+                            tick.addLine(to: CGPoint(x: center.x + CGFloat(cos(rad)) * r, y: center.y + CGFloat(sin(rad)) * r))
+                            ctx.stroke(tick, with: .color(LiquidGlass.iceBlue.opacity(deg % 90 == 0 ? 0.55 : 0.22)), lineWidth: deg % 90 == 0 ? 1.5 : 1)
+                        }
+
+                        // Leading glowing laser ray
+                        let rayRad = angle * .pi / 180.0
+                        var ray = Path()
+                        ray.move(to: center)
+                        ray.addLine(to: CGPoint(x: center.x + CGFloat(cos(rayRad)) * r, y: center.y + CGFloat(sin(rayRad)) * r))
+                        ctx.stroke(ray, with: .color(LiquidGlass.iceSoft.opacity(0.85)), lineWidth: 1.6)
+
+                        // Camera Blips
                         for entry in cameras where entry.distance <= maxRangeMeters {
                             let b = bearingRad(from: userCoord, to: entry.camera.coordinate)
                             let rel = b - (headingDegrees * .pi / 180.0) - (.pi / 2.0)
-                            let df = min(0.95, entry.distance / maxRangeMeters)
+                            let df = min(0.92, entry.distance / maxRangeMeters)
                             let bx = center.x + CGFloat(cos(rel) * df) * r
                             let by = center.y + CGFloat(sin(rel) * df) * r
                             let c = entry.camera.type.tintColor
-                            ctx.fill(Path(ellipseIn: CGRect(x: bx - 7, y: by - 7, width: 14, height: 14)), with: .color(c.opacity(0.25)))
+                            let haloR: CGFloat = entry.distance < 850 ? (9.0 + 3.0 * blipPulse) : 7.5
+                            ctx.fill(Path(ellipseIn: CGRect(x: bx - haloR, y: by - haloR, width: haloR * 2, height: haloR * 2)), with: .color(c.opacity(0.28 * blipPulse)))
                             ctx.fill(Path(ellipseIn: CGRect(x: bx - 3.5, y: by - 3.5, width: 7, height: 7)), with: .color(c))
                         }
+
+                        // Center Monjaro Car Beacon
+                        ctx.fill(Path(ellipseIn: CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)), with: .color(LiquidGlass.emerald.opacity(0.24)))
                         ctx.fill(Path(ellipseIn: CGRect(x: center.x - 4.5, y: center.y - 4.5, width: 9, height: 9)), with: .color(LiquidGlass.emerald))
-                    }.frame(height: 196)
+                    }
+                    .frame(width: 244, height: 244)
+
+                    VStack {
+                        Text("أمامك")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(LiquidGlass.emerald)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(LiquidGlass.canvas.opacity(0.92))
+                            .clipShape(Capsule())
+                        Spacer()
+                        Text("خلفك")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(LiquidGlass.textMuted)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(LiquidGlass.canvas.opacity(0.92))
+                            .clipShape(Capsule())
+                    }
+                    .frame(height: 246)
                 }
-                VStack {
-                    Text("أمامك")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(LiquidGlass.emerald.opacity(0.85))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(LiquidGlass.canvas.opacity(0.85))
-                        .clipShape(Capsule())
-                    Spacer()
-                    Text("خلفك")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundColor(LiquidGlass.textMuted.opacity(0.7))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(LiquidGlass.canvas.opacity(0.85))
-                        .clipShape(Capsule())
-                }
-                .frame(height: 196)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
             }
         }
     }

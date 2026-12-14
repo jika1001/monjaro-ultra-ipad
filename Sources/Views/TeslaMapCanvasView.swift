@@ -83,7 +83,7 @@ struct TeslaMapCanvasView: View {
                     }
                 }
             }
-            .mapStyle(useSatellite ? .hybrid(elevation: .realistic) : .standard(elevation: .realistic, emphasis: .muted))
+            .mapStyle(useSatellite ? .hybrid(elevation: .realistic, pointsOfInterest: .all, showsTraffic: true) : .standard(elevation: .realistic, emphasis: .default, pointsOfInterest: .all, showsTraffic: true))
             .mapControls {
                 MapCompass()
                 MapScaleView()
