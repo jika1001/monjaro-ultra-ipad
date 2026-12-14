@@ -146,30 +146,30 @@ final class TrafficCameraManager: ObservableObject {
         lastStatus = "جاري مسح الرادارات والكاميرات حولك..."
 
         let query = """
-        [out:json][timeout:18];
+        [out:json][timeout:14];
         (
-          nwr["highway"="speed_camera"](around:25000,\(coord.latitude),\(coord.longitude));
-          nwr["enforcement"~"maxspeed|traffic_signals|average_speed|red_light"](around:25000,\(coord.latitude),\(coord.longitude));
-          relation["type"="enforcement"](around:25000,\(coord.latitude),\(coord.longitude));
-          nwr["barrier"="toll_booth"](around:25000,\(coord.latitude),\(coord.longitude));
-          nwr["highway"="toll_gantry"](around:25000,\(coord.latitude),\(coord.longitude));
+          node["highway"="speed_camera"](around:15000,\(coord.latitude),\(coord.longitude));
+          node["enforcement"~"maxspeed|traffic_signals|average_speed|red_light"](around:15000,\(coord.latitude),\(coord.longitude));
+          node["barrier"="toll_booth"](around:15000,\(coord.latitude),\(coord.longitude));
+          node["highway"="toll_gantry"](around:15000,\(coord.latitude),\(coord.longitude));
+          way["highway"="toll_gantry"](around:15000,\(coord.latitude),\(coord.longitude));
         )->.radars;
         (
-          node["man_made"="surveillance"]["surveillance:type"="camera"](around:4000,\(coord.latitude),\(coord.longitude));
+          node["man_made"="surveillance"]["surveillance:type"="camera"](around:3000,\(coord.latitude),\(coord.longitude));
         )->.cams;
-        .radars out center 250;
-        .cams out body 60;
+        .radars out center 220;
+        .cams out body 50;
         """
 
         let endpoints = [
-            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
             "https://overpass-api.de/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
             "https://overpass.kumi.systems/api/interpreter"
         ]
 
         var fetched: [TrafficCameraItem]? = nil
         for endpoint in endpoints {
-            if let result = await queryOverpass(endpoint: endpoint, query: query) {
+            if let result = await queryOverpass(endpoint: endpoint, query: query), !result.isEmpty {
                 fetched = result
                 break
             }
@@ -177,8 +177,10 @@ final class TrafficCameraManager: ObservableObject {
 
         isLoading = false
         let liveWaze = await fetchWazeLiveAlerts(around: coord)
-        wazeAlerts = liveWaze
-        if let result = fetched {
+        if !liveWaze.isEmpty {
+            wazeAlerts = liveWaze
+        }
+        if let result = fetched, !result.isEmpty {
             lastFetchLocation = CLLocation(latitude: coord.latitude, longitude: coord.longitude)
             osmCameras = result
             saveCachedCameras()

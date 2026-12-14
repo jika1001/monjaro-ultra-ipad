@@ -10,11 +10,12 @@ struct TacticalMapLibreView: UIViewRepresentable {
     let cameras: [TrafficCameraItem]
     let focusedCamera: TrafficCameraItem?
     let useFiordStyle: Bool
+    let recenterToken: Int
     let onSelectCamera: (TrafficCameraItem) -> Void
 
     private var styleURL: URL {
         let raw = useFiordStyle
-            ? "https://tiles.openfreemap.org/styles/fiord"
+            ? "https://tiles.openfreemap.org/styles/liberty"
             : "https://tiles.openfreemap.org/styles/dark"
         return URL(string: raw)!
     }
@@ -43,17 +44,34 @@ struct TacticalMapLibreView: UIViewRepresentable {
         )
         mapView.setCamera(camera, animated: false)
         context.coordinator.lastStyleIsFiord = useFiordStyle
-        context.coordinator.syncAnnotations(on: mapView, cameras: cameras)
+        context.coordinator.lastRecenterToken = recenterToken
+        context.coordinator.pendingCameras = cameras
+        context.coordinator.syncAnnotations(on: mapView, cameras: cameras, force: true)
         return mapView
     }
 
     func updateUIView(_ mapView: MLNMapView, context: Context) {
+        context.coordinator.pendingCameras = cameras
+
         if context.coordinator.lastStyleIsFiord != useFiordStyle {
             context.coordinator.lastStyleIsFiord = useFiordStyle
+            context.coordinator.resetAnnotationsCache()
             mapView.styleURL = styleURL
         }
 
-        context.coordinator.syncAnnotations(on: mapView, cameras: cameras)
+        context.coordinator.syncAnnotations(on: mapView, cameras: cameras, force: false)
+
+        if context.coordinator.lastRecenterToken != recenterToken {
+            context.coordinator.lastRecenterToken = recenterToken
+            mapView.userTrackingMode = .followWithHeading
+            let cam = MLNMapCamera(
+                lookingAtCenter: userCoordinate,
+                altitude: 1400,
+                pitch: 56,
+                heading: headingDegrees
+            )
+            mapView.setCamera(cam, withDuration: 0.65, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+        }
 
         if let target = focusedCamera, context.coordinator.lastFocusedId != target.id {
             context.coordinator.lastFocusedId = target.id
@@ -70,7 +88,9 @@ struct TacticalMapLibreView: UIViewRepresentable {
     final class Coordinator: NSObject, MLNMapViewDelegate {
         let onSelectCamera: (TrafficCameraItem) -> Void
         var lastStyleIsFiord: Bool = false
+        var lastRecenterToken: Int = 0
         var lastFocusedId: String? = nil
+        var pendingCameras: [TrafficCameraItem] = []
         private var lastCameraIds: [String] = []
         private var cameraByTitle: [String: TrafficCameraItem] = [:]
 
@@ -78,9 +98,17 @@ struct TacticalMapLibreView: UIViewRepresentable {
             self.onSelectCamera = onSelectCamera
         }
 
-        func syncAnnotations(on mapView: MLNMapView, cameras: [TrafficCameraItem]) {
+        func resetAnnotationsCache() {
+            lastCameraIds = []
+        }
+
+        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+            syncAnnotations(on: mapView, cameras: pendingCameras, force: true)
+        }
+
+        func syncAnnotations(on mapView: MLNMapView, cameras: [TrafficCameraItem], force: Bool) {
             let ids = cameras.map(\.id)
-            guard ids != lastCameraIds else { return }
+            guard force || ids != lastCameraIds else { return }
             lastCameraIds = ids
 
             if let existing = mapView.annotations {
@@ -110,23 +138,23 @@ struct TacticalMapLibreView: UIViewRepresentable {
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: reuseId)
                 ?? MLNAnnotationView(reuseIdentifier: reuseId)
 
-            view.frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+            view.frame = CGRect(x: 0, y: 0, width: 28, height: 28)
             view.subviews.forEach { $0.removeFromSuperview() }
 
-            let ring = UIView(frame: CGRect(x: 0, y: 0, width: 34, height: 34))
-            ring.layer.cornerRadius = 17
+            let ring = UIView(frame: CGRect(x: 0, y: 0, width: 28, height: 28))
+            ring.layer.cornerRadius = 14
             let uiColor = UIColor(cam.type.tintColor)
-            ring.backgroundColor = uiColor.withAlphaComponent(0.24)
+            ring.backgroundColor = uiColor.withAlphaComponent(0.22)
             ring.layer.borderColor = uiColor.cgColor
-            ring.layer.borderWidth = 2.0
+            ring.layer.borderWidth = 1.6
             view.addSubview(ring)
 
-            let core = UILabel(frame: CGRect(x: 4, y: 4, width: 26, height: 26))
-            core.layer.cornerRadius = 13
+            let core = UILabel(frame: CGRect(x: 3, y: 3, width: 22, height: 22))
+            core.layer.cornerRadius = 11
             core.clipsToBounds = true
             core.backgroundColor = cam.speedLimit != nil ? UIColor.white : uiColor
             core.textAlignment = .center
-            core.font = UIFont.systemFont(ofSize: cam.speedLimit != nil ? 11 : 10, weight: .black)
+            core.font = UIFont.systemFont(ofSize: cam.speedLimit != nil ? 10 : 9, weight: .black)
             core.textColor = cam.speedLimit != nil ? UIColor.black : UIColor.white
             core.text = cam.speedLimit.map { "\($0)" } ?? (cam.type == .toll ? "S" : "!")
             view.addSubview(core)

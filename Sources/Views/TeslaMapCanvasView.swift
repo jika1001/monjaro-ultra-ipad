@@ -32,6 +32,7 @@ struct TeslaMapCanvasView: View {
     @State private var isSearching: Bool = false
     @State private var now = Date()
     @State private var selectedRadar: TrafficCameraItem? = nil
+    @State private var recenterToken: Int = 0
 
     private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
@@ -45,13 +46,14 @@ struct TeslaMapCanvasView: View {
                     cameras: radar.showCamerasOnMap ? radar.cameras : [],
                     focusedCamera: focusedCamera,
                     useFiordStyle: useSatellite,
+                    recenterToken: recenterToken,
                     onSelectCamera: { cam in selectedRadar = cam }
                 )
                 .ignoresSafeArea()
             } else if mapEngine == .waze, let url = URL(string: "https://embed.waze.com/iframe?zoom=15&lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&pin=1") {
-                MainMapWebView(url: url, darkInvert: false).id(mapEngine).ignoresSafeArea()
+                MainMapWebView(url: url, darkInvert: !useSatellite).id("\(mapEngine.rawValue)_\(useSatellite)").ignoresSafeArea()
             } else if mapEngine == .twoGis, let url = URL(string: "https://2gis.ae/geo/\(location.coordinate.longitude),\(location.coordinate.latitude)") {
-                MainMapWebView(url: url, darkInvert: false).id(mapEngine).ignoresSafeArea()
+                MainMapWebView(url: url, darkInvert: !useSatellite).id("\(mapEngine.rawValue)_\(useSatellite)").ignoresSafeArea()
             } else {
             Map(position: $cameraPosition) {
                 UserAnnotation()
@@ -347,10 +349,11 @@ struct TeslaMapCanvasView: View {
                     Spacer()
                     VStack(spacing: 10) {
                         mapControlButton(icon: "dot.radiowaves.left.and.right", active: radar.showCamerasOnMap) { onOpenRadar() }
-                        mapControlButton(icon: useSatellite ? "map.fill" : "globe.europe.africa.fill", active: useSatellite) {
+                        mapControlButton(icon: useSatellite ? "moon.fill" : "sun.max.fill", active: useSatellite) {
                             useSatellite.toggle()
                         }
                         mapControlButton(icon: "location.north.fill", active: true) {
+                            recenterToken += 1
                             withAnimation {
                                 cameraPosition = .userLocation(followsHeading: true, fallback: .automatic)
                             }
@@ -489,22 +492,25 @@ struct TeslaMapCanvasView: View {
 
 private struct MainMapWebView: UIViewRepresentable {
     let url: URL
-    var darkInvert: Bool = false
+    var darkInvert: Bool = true
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.allowsInlineMediaPlayback = true
         cfg.defaultWebpagePreferences.preferredContentMode = .desktop
+        let darkCSS = darkInvert
+            ? "html{filter:invert(90%) hue-rotate(180deg) brightness(94%) contrast(94%)!important;background:#080b10!important;} img,video,svg{filter:none!important;}"
+            : "html,body{background:#080b10!important;}"
         let cleanJS = """
         (function(){
           var s = document.createElement('style');
-          s.innerHTML = '[class*="download"],[class*="banner"],[class*="promo"],[class*="upsell"],[class*="get-app"],[class*="open-app"],a[href*="waze.com/ul"],.wz-livemap-promo,.wm-attribution-control{display:none!important;opacity:0!important;height:0!important;pointer-events:none!important;} html,body{background:#080b10!important;}';
+          s.innerHTML = '[class*="download"],[class*="banner"],[class*="promo"],[class*="upsell"],[class*="get-app"],[class*="open-app"],a[href*="waze.com/ul"],.wz-livemap-promo,.wm-attribution-control,[role="dialog"],[class*="modal"],[class*="Modal"]{display:none!important;opacity:0!important;height:0!important;pointer-events:none!important;} \(darkCSS)';
           (document.head || document.documentElement).appendChild(s);
           function nuke(){
             document.querySelectorAll('a,button,div').forEach(function(el){
               var t = (el.innerText || '').trim();
-              if (t === 'Open the app' || t === 'Download Waze' || t === 'Continue to website' || t === 'Get the app') {
-                var p = el.closest('div[class]') || el;
-                if (p && p.offsetHeight < 420) p.style.display = 'none';
+              if (t === 'Open the app' || t === 'Download Waze' || t === 'Continue to website' || t === 'Get the app' || t === 'Log in to 2GIS' || t.indexOf('friends are right on the map') !== -1) {
+                var p = el.closest('[role="dialog"],div[class*="modal"],div[class*="Modal"],div[class*="popup"],div[class]') || el;
+                if (p && p.offsetHeight < 650) p.style.display = 'none';
               }
             });
           }
